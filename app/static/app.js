@@ -422,6 +422,11 @@
     document.getElementById("kpi-mtbf-sub").textContent =
       "MTBF: " + (cur.mtbf_min !== null && cur.mtbf_min !== undefined ? fmtNumber(cur.mtbf_min, 1) + " min" : "--");
 
+    if (overview.period && overview.period.comparison_reason) {
+      for (const name of ["oee", "fpy", "dt", "mttr"]) {
+        document.getElementById("kpi-" + name + "-delta").textContent = overview.period.comparison_reason;
+      }
+    }
     document.getElementById("kpi-alerts-val").textContent = alerts.total + " 条";
     const alertBadge = document.getElementById("kpi-alerts-badge");
     if (alerts.critical > 0) {
@@ -432,10 +437,17 @@
       alertBadge.textContent = alerts.warning + " 预警";
     } else {
       alertBadge.className = "delta-badge delta-badge--good";
-      alertBadge.textContent = "全部稳定";
+      alertBadge.textContent = "未触发预警";
+    }
+    if (alerts.insufficient) {
+      if (!alerts.total) {
+        alertBadge.className = "delta-badge delta-badge--neutral";
+        alertBadge.textContent = "";
+      }
+      alertBadge.textContent += (alerts.total ? " · " : "") + alerts.insufficient + " 条样本不足";
     }
     document.getElementById("kpi-alerts-sub").textContent =
-      "近 " + alerts.recent_days + " 天 vs 基线 · 详见下方预警表";
+      "选定 " + alerts.recent_days + " 天 · 详见下方预警表";
   }
 
   async function refreshDashboard() {
@@ -627,11 +639,16 @@
         null,
         rows.map(function (r) {
           const sev = String(r.severity || "NORMAL").toLowerCase();
+          const insufficient = r.severity === "INSUFFICIENT_DATA";
+          const missing = [];
+          if (r.baseline_oee == null) missing.push("历史基线");
+          if (r.shift_gap_pp == null) missing.push("两班对照");
+          if (r.recent_mttr_min == null) missing.push("维修样本");
           const dropText = r.oee_drop_pp == null ? "—" : (Number(r.oee_drop_pp) >= 0 ? "+" : "") + Number(r.oee_drop_pp).toFixed(1) + "pp";
           const gapText = r.shift_gap_pp == null ? "—" : (Number(r.shift_gap_pp) >= 0 ? "+" : "") + Number(r.shift_gap_pp).toFixed(1) + "pp";
           return el("tr", null, [
-            el("td", null, el("span", { className: "severity-pill severity-pill--" + sev, textContent: r.severity })),
-            el("td", null, el("span", { className: "pill-muted", textContent: r.anomaly_type })),
+            el("td", null, el("span", { className: "severity-pill severity-pill--" + sev, textContent: insufficient ? "样本不足" : r.severity })),
+            el("td", null, el("span", { className: "pill-muted", textContent: insufficient ? "无法评估" : r.anomaly_type, title: missing.length ? "缺少" + missing.join("、") : "三项均可评估" })),
             el("td", { textContent: r.line_id + " · " + r.line_name }),
             el("td", { className: "num-cell", textContent: fmtPct(r.baseline_oee, 1) }),
             el("td", { className: "num-cell", textContent: fmtPct(r.recent_oee, 1) }),
@@ -645,7 +662,7 @@
               el("button", {
                 type: "button",
                 className: "btn-diagnose",
-                textContent: r.severity === "NORMAL" ? "复核正常状态" : "让 Agent 诊断此异常",
+                textContent: insufficient ? "查看缺失项" : r.severity === "NORMAL" ? "复核正常状态" : "让 Agent 诊断此异常",
                 onClick: function () {
                   const q =
                     r.line_name + " (" + r.line_id + ") 请复核当前范围的 " + r.anomaly_type + " 判断和依据。";
@@ -866,7 +883,7 @@
       parts.length > 0 ? parts.join(" · ") : "无筛选约束（全厂视角）";
   }
 
-  function renderTextWithCitations(text) {
+  function renderTextWithCitations(text, response) {
     // Safely tokenize `[SQL#N]` / `[SOP#N]`, `**bold**`, and `` `code` `` into pure DOM nodes.
     const frag = document.createDocumentFragment();
     const regex = /\[(SQL#\d+|SOP#\d+)\]|\*\*([^*]+)\*\*|`([^`]+)`/g;
@@ -887,6 +904,8 @@
             className: "cite-token " + (isSql ? "cite-token--sql" : "cite-token--sop"),
             textContent: "[" + citeId + "]",
             onClick: function () {
+              // Citation numbers restart with each answer. Restore its own trace first.
+              renderAgentInspector(response);
               highlightCitationCard(citeId);
             },
           })
@@ -924,7 +943,9 @@
     const target = document.querySelector('.citation-card[data-cite-id="' + citeId + '"]');
     if (target) {
       target.classList.add("is-highlighted");
-      target.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      const evidence = document.querySelector('details[data-evidence="' + citeId + '"]');
+      if (evidence) evidence.open = true;
+      (evidence || target).scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
   }
 
@@ -949,7 +970,7 @@
     const meta = el("div", { className: "msg-meta" }, [
       el("span", {
         className: "severity-pill " + (isRefused ? "severity-pill--critical" : "severity-pill--normal"),
-        textContent: isRefused ? "安全护栏拒答 (REFUSED)" : "诊断完成 (COMPLETED)",
+        textContent: isRefused ? "请求未执行 (REFUSED)" : "诊断完成 (COMPLETED)",
       }),
       el("span", { className: "pill-muted", textContent: resp.engine_mode || "offline_react" }),
       el("span", { className: "pill-muted", textContent: resp.trace_id || "TRC" }),
@@ -972,7 +993,7 @@
     const sections = resp.sections || {};
     if (sections.summary) {
       const sumBox = el("div", { className: "msg-summary" });
-      sumBox.appendChild(renderTextWithCitations(sections.summary));
+      sumBox.appendChild(renderTextWithCitations(sections.summary, resp));
       bubble.appendChild(sumBox);
     }
 
@@ -981,7 +1002,7 @@
       const ul = el("ul", { className: "msg-list" });
       sections.findings.forEach(function (f) {
         const li = el("li");
-        li.appendChild(renderTextWithCitations(f));
+        li.appendChild(renderTextWithCitations(f, resp));
         ul.appendChild(li);
       });
       bubble.appendChild(ul);
@@ -992,7 +1013,7 @@
       const ul = el("ul", { className: "msg-list" });
       sections.actions.forEach(function (a) {
         const li = el("li");
-        li.appendChild(renderTextWithCitations(a));
+        li.appendChild(renderTextWithCitations(a, resp));
         ul.appendChild(li);
       });
       bubble.appendChild(ul);
@@ -1001,7 +1022,7 @@
     // Fallback to raw answer text if structured sections are absent
     if (!sections.summary && (!sections.findings || !sections.findings.length) && resp.answer) {
       const p = el("p", { className: "msg-answer-text" });
-      p.appendChild(renderTextWithCitations(resp.answer));
+      p.appendChild(renderTextWithCitations(resp.answer, resp));
       bubble.appendChild(p);
     }
 
@@ -1036,7 +1057,11 @@
 
   function renderMiniPreviewTable(rows) {
     if (!Array.isArray(rows) || rows.length === 0) return null;
-    const cols = Object.keys(rows[0]).slice(0, 6);
+    const priority = ["equipment_id", "mttr_min", "failures", "avg_stop_min", "unplanned_events",
+      "line_id", "recent_oee", "oee_drop_pp", "shift_gap_pp", "reason_code", "total_minutes", "share_pct",
+      "defect_code", "total_defect_qty", "total_scrap_cost"];
+    const keys = Object.keys(rows[0]);
+    const cols = priority.filter(k => keys.includes(k)).concat(keys.filter(k => !priority.includes(k)));
     const thead = el(
       "thead",
       null,
@@ -1051,13 +1076,15 @@
     const tbody = el(
       "tbody",
       null,
-      rows.slice(0, 4).map(function (row) {
+      rows.map(function (row) {
         return el(
           "tr",
           null,
           cols.map(function (c) {
             const val = row[c];
-            return el("td", { textContent: val === null || val === undefined ? "--" : String(val) });
+            const display = typeof val === "number" && ["mttr_min", "avg_stop_min"].includes(c)
+              ? val.toFixed(2) : String(val ?? "--");
+            return el("td", { textContent: display, title: String(val ?? "--") });
           })
         );
       })
@@ -1131,7 +1158,17 @@
 
         const preview = renderMiniPreviewTable(step.preview_rows);
         if (preview) {
-          card.appendChild(preview);
+          if (step.sql_id) {
+            card.appendChild(el("details", {
+              className: "trace-results", dataset: { evidence: step.evidence_id },
+              open: step.row_count <= 3,
+            }, [
+              el("summary", { textContent: "核对查询结果 · " + step.row_count + " 行 · " + step.sql_id }),
+              preview,
+            ]));
+          } else {
+            card.appendChild(preview);
+          }
         }
 
         timeline.appendChild(card);
@@ -1661,7 +1698,7 @@
         el("div", {
           className: "msg-summary",
           textContent:
-            "欢迎使用 FactoryOps 多工具排障 Agent。点击上方任意演示问题，或在左侧输入产线/设备排障问题，右侧将展示多步 Tool Trace 与 [SQL#]/[SOP#] 依据卡片。",
+            "选择一个时间段，询问 OEE 环比、设备故障 MTTR 排名或报废成本。点击回答里的 SQL 引用可展开本轮查询结果，核对设备和样本量。",
         }),
         el("div", {
           className: "msg-disclaimer",

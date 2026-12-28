@@ -26,7 +26,7 @@ footer{font-size:14px;color:#476476}a{color:#056e66}
 </style></head>
 <body><header><div><small>FACTORYOPS COPILOT　/　ENGINEERING NOTES</small>
 <h1>从一条产线预警<br>看懂制造数据分析</h1>
-<p>从苏州二号线的 OEE 变化，追到班次、停机事件和 SOP，亲手复算关键指标。</p>
+<p>用苏州产线复算环比和历史基线，再到无锡核对设备维修排名与原始工单。</p>
 <p>离线阅读 · 模拟生产数据 seed=20261228 · 8 份模拟 SOP，仅供项目演示</p>
 </div></header>
 <nav><a href="#case">看案例</a><a href="#flow">数据流</a><a href="#metrics">指标</a><a href="#sql">SQL</a><a href="#tools">助手</a><a href="#pitch">口述</a><a href="#questions">12 问</a></nav>
@@ -36,7 +36,7 @@ footer{font-size:14px;color:#476476}a{color:#056e66}
 <div class="stats"><div><b>66.17%</b>近期 OEE</div><div><b>−21.67 pp</b>相对历史基线</div><div><b>2,090.1 min</b>温区漂移停机</div><div><b>88.96%</b>占非计划停机</div></div>
 <p>打开停机帕累托，点 <code>THERMAL_DRIFT</code> 核对工单。返回异常表，点击诊断。助手查询停机和缺陷后，用故障码和缺陷码检索 SOP-01。</p>
 <aside>证据支持“温区漂移占用了较多停机时间”。仅凭同期焊锡空洞占比，无法认定它导致了缺陷。需要再核对批次、炉温记录和检测时间。</aside>
-<p><b>反向验证</b>　切换到 L-SZ-01，问近 14 天 OEE 为什么下降。该线较基线上升 0.42 个百分点，应停止归因。</p></section>
+<p><b>反向验证</b>　切换到 L-SZ-01。近 14 天 OEE 为 88.73%，上期为 89.04%，此前全部历史为 88.30%。问环比会得到 −0.31 pp，问历史基线会得到 +0.42 pp。两者用未舍入值计算。</p></section>
 <section id="flow"><span class="num">02　/　DATA FLOW</span><h2>一次切片如何到达数据库</h2>
 <div class="grid"><div><h3>交互和执行路径</h3>
 <svg viewBox="0 0 280 340" role="img" aria-label="看板查询路径" xmlns="http://www.w3.org/2000/svg">
@@ -78,6 +78,7 @@ OEE = 67788 / 86400 = 78.46%</pre>
 <pre>SUM(ideal_cycle_sec * good_units
     / 60.0) AS ideal_good_min</pre>
 <p>用 CASE 将生产班次分为当期和上期。分别聚合生产、停机和缺陷，再按周期相连。最后用理想良品分钟除以总计划分钟。</p>
+<aside><b>30 天能和 1 天比较吗？</b> 选 9 月 30 日至 10 月 29 日。名义上期从 8 月 31 日开始，数据源只覆盖 9 月 29 日一天。直接比较总停机会得到误导性的 +3832.6%。<code>calendar</code> 在产品筛选前按不同生产日检查两期覆盖，不足则去掉上期行，接口返回覆盖天数和原因。单个产品隔天排产不影响全库覆盖。若一天只导入半数班次，还需对照计划班表查缺漏。</aside>
 <h3>2　自然日窗口 · oee_daily_trend.sql</h3>
 <pre>AVG(oee) OVER (
   ORDER BY julianday(run_date)
@@ -99,11 +100,14 @@ OEE = 67788 / 86400 = 78.46%</pre>
         = 'Equipment'
 ) AS mttr_min</pre>
 <p>先限定非计划事件，按设备分组，再分别对维修均时和全部停机均时排名。对照样本数，避免把一次长停机解释为普遍规律。</p>
-<h3>告警看什么</h3><p><code>anomaly_detection.sql</code> 用窗口起点前的同切片历史作基线。白班减夜班达到 5 / 8 pp、设备 MTTR 达到 22 / 26 分钟、OEE 下滑达到 3.5 / 6 pp，分别进入预警 / 严重级别。缺失比较项不触发对应信号。</p></section>
+<h3>告警看什么</h3><p><code>anomaly_detection.sql</code> 用窗口起点前的同切片历史作基线。白班减夜班达到 5 / 8 pp、设备 MTTR 达到 22 / 26 分钟、OEE 下滑达到 3.5 / 6 pp，分别进入预警 / 严重级别。缺失比较项不触发对应信号。三项均无法计算时返回 <code>INSUFFICIENT_DATA</code>。选 9 月 29 日、苏州二号线、白班可复现。此时既无历史和夜班对照，也没有维修样本。</p></section>
 <section id="tools"><span class="num">05　/　TOOL CALLING</span><h2>助手如何决定下一步</h2>
-<p><b>入口</b>　<code>app/agent/orchestrator.py</code> 先检查写库意图、域外词和维度编号。看板下钻直接携带意图及范围，工单带事件 ID。自由提问用有限规则识别，未覆盖所有自然语言。</p>
-<p><b>离线</b>　<code>planner_offline.py</code> 选择预定义路线。正常线停止归因，缺少数据不补造数字。检测夜班落差会明确展开夜班。<code>tools.py</code> 调用参数化 SQL 和 FTS5，后续检索词来自实际停机码、缺陷码。卡片显示结果预览与章节。</p>
-<p><b>可选模型</b>　<code>planner_llm.py</code> 允许兼容模型选择受限工具和证据。服务端检查参数、来源及引用，再从工具结果生成文字。模型失败、结果不支持或缺证时回退本地流程。仅使用 Mock 验证协议，未对真实模型正确率作出评估。</p>
+<p><b>入口</b>　<code>app/agent/orchestrator.py</code> 先拒绝写库及混合写入请求，<code>app/agent/request.py</code> 再核对设备所属产线、工厂、分析对象、时段和排序方向。看板下钻直接携带意图及范围，工单带事件 ID。自由提问用有限规则识别，未覆盖所有自然语言。</p>
+<p><b>离线</b>　<code>planner_offline.py</code> 选择预定义路线。正常线停止归因，缺少数据不补造数字。检测夜班落差会明确展开夜班。<code>tools.py</code> 调用参数化 SQL 和 FTS5，后续检索词来自实际停机码、缺陷码。点击回答中的 <code>[SQL#1]</code> 展开该轮 SQL 返回的所有行和列，核对值与样本量。切换到旧回答的引用会恢复对应工具轨迹。</p>
+<h3>怎样知道助手听懂了？</h3>
+<p>问「截至2026-12-27 近14天 L-SZ-02 OEE 是多少？」核对开始日为 12 月 14 日。单个日期配合天数用作结束日，只有日期时查当天。问「环比」查紧邻等长上期，问「历史基线」重新聚合起点前的同范围数据。没有明确比较对象的下降诊断使用历史基线。</p>
+<p>问「无锡近30天哪台设备的 MTTR 最低？」核对 EQ-WX02-PN1、7.87 分钟、22 次。没有设备故障的行不参与排名。只问 EQ-WX03-RF1 时应提示无法计算故障 MTTR。多个时段或不支持的分析粒度需拆开提问。</p>
+<p><b>可选模型</b>　<code>planner_llm.py</code> 允许兼容模型选择受限工具和证据。服务端检查参数、来源及引用，再从工具结果生成文字。总览引用指标口径分类，维修建议要求设备类 SOP 的标签命中实际维修码。换线 SOP 即使编号存在也不能支持设备维修建议。模型失败、结果不支持或缺证时回退本地流程。仅使用 Mock 验证协议，未对真实模型正确率作出评估。</p>
 <p><b>追溯</b>　<code>agent_runs</code> 和 <code>agent_tool_calls</code> 保存最终回答路径的摘要与步骤。检索使用中文双字词元和英文故障码配合 BM25 排序，专业缩写与同义词可能漏召回。</p>
 <p>与已有项目的分工是 study-rag 展示文档检索和生成，evalqa-harness 展示数据清洗与评测，这里重点展示制造数据粒度、分析 SQL 和交互式核查。</p></section>
 <section id="pitch"><span class="num">06　/　INTERVIEW</span><h2>面试口述练习</h2>
@@ -117,11 +121,11 @@ OEE = 67788 / 86400 = 78.46%</pre>
 <details class="qa-item"><summary>03　产线平均值最高，是否意味着设备第一也在这里？</summary><p>不能推出。equipment_reliability.sql 先按设备聚合再做两次 RANK。无锡近 30 天，故障维修均时第一是 EQ-WX01-PN1，14.30 分钟，91 次。若问所有非计划事件则是 EQ-WX03-RF1，18.01 分钟，17 次。</p></details>
 <details class="qa-item"><summary>04　只看白班，夜班 OEE 要填零吗？</summary><p>保留 NULL。缺少可比对象就不计算班差。班次比较会明确展开两班，热力图保留两班供选择。只看 KPI 时仍使用选中的班次。</p></details>
 <details class="qa-item"><summary>05　隔天生产，LAG(7) 能代表上周同日吗？</summary><p>LAG 数行。12 月 12 日向前数七个有效生产日可能落到 11 月 28 日。趋势查询用日期数值的 RANGE 去找恰好七天前的记录。缺少当天数据就留空。</p></details>
-<details class="qa-item"><summary>06　同一条线的环比和预警为何不同？</summary><p>环比取紧邻前一期，预警基线取当前起点之前全部同范围历史。苏州二号线近 14 天相对上期下降约 21.58 pp，相对基线下降 21.67 pp。全 90 天没有更早基线，不能判定 OEE 降幅。</p></details>
+<details class="qa-item"><summary>06　同一条线的环比和预警为何不同？</summary><p>环比取紧邻前一期，预警基线取当前起点之前全部同范围历史。苏州二号线近 14 天相对上期下降约 21.59 pp，相对基线下降 21.67 pp。全 90 天没有更早基线，不能判定 OEE 降幅。</p></details>
 <details class="qa-item"><summary>07　报废成本如何与生产表核对？</summary><p>先将每班不良数的 42% 取整为模拟报废数，再按缺陷数量比例累计分摊，各组取相邻累计值之差，最后乘产品标准成本。逐班汇总应等于报废整数件数乘单价。</p></details>
 <details class="qa-item"><summary>08　预警阈值从哪里来？能说零误报吗？</summary><p>这是演示规则。按未舍入数值计算各信号级别，优先选严重等级，平级依次展示夜班落差、维修均时、OEE 下滑。三个预设场景可重复验证功能。没有独立现场标签，不能声称泛化准确率。</p></details>
-<details class="qa-item"><summary>09　离线助手有多少决策是写好的？</summary><p>意图和工具路线由规则选择。首条异常、是否继续、是否只展开夜班以及 SOP 搜索词取决于实际结果。例子是 L-SZ-01 近期 OEE 上升 0.42 pp，系统纠正提问后只执行一次查询。它不进行开放式自主规划。</p></details>
-<details class="qa-item"><summary>10　模型凭空写出 [SQL#99] 会发生什么？</summary><p>服务端检查引用是否存在、是否命中所需查询和 SOP。对可用结果只从工具行和原始规程渲染事实。无效引用触发本地降级。检索命中仍可能偏题，必须核对章节和适用设备。</p></details>
+<details class="qa-item"><summary>09　离线助手有多少决策是写好的？</summary><p>意图和工具路线由规则选择。首条异常、是否继续、是否只展开夜班以及 SOP 搜索词取决于实际结果。L-SZ-01 近 14 天 OEE 相对历史基线上升 0.42 pp，常规下降诊断只执行一次查询。若明确问环比，系统改用上期并报告下降 0.31 pp。它不进行开放式自主规划。</p></details>
+<details class="qa-item"><summary>10　模型凭空写出 [SQL#99] 会发生什么？</summary><p>服务端检查引用是否存在、是否命中所需查询和 SOP。对可用结果只从工具行和原始规程渲染事实。无效引用触发本地降级。测试独立汇总事实表，核对前三项、金额和每个引用 ID，防止空答案只凭引用前缀通过。检索命中仍可能偏题，必须核对章节和适用设备。</p></details>
 <details class="qa-item"><summary>11　为什么相同 SQL 改一个字就可能超时？</summary><p>抽屉原文按命名 ID 和参数重放服务器文件。编辑后的文本进入自定义通道，受表授权、只读连接、行数与 VM 指令预算限制。指令数不等于毫秒，客户端不能凭自报 ID 提交任意 SQL 获得更高预算。</p></details>
 <details class="qa-item"><summary>12　如何把这个演示迁到真实工厂？</summary><p>先对接 MES、维修工单与质量记录，确定班次跨日规则、故障定义、设备主数据及返工归属。用独立班报核对数量和金额，补齐认证、按厂授权和审计保留策略，再在有标签的历史时段验证告警与检索。</p></details>
 </section>

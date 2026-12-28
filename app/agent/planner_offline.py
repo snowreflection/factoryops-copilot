@@ -2,246 +2,17 @@
 
 from __future__ import annotations
 
-import re
-from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
+from app.agent.request import ParsedRequest, scope
 from app.agent.tools import ToolRegistry
-
-# Regex patterns for direct entity extraction from Chinese & English questions.
-_LINE_ID_RE = re.compile(r"(?<![a-z0-9])L-[a-z0-9]+-[a-z0-9]+", re.IGNORECASE)
-_FACTORY_ID_RE = re.compile(r"PLT-[a-z0-9]+", re.IGNORECASE)
-_SQL_CODE_RE = re.compile(r"```(?:sql)?\s*(.*?)```", re.IGNORECASE | re.DOTALL)
-_INLINE_SQL_RE = re.compile(r"^\s*(?:SELECT|WITH)\b.+", re.IGNORECASE | re.DOTALL)
-
-# Natural-language aliases mapped to canonical line IDs.
-_LINE_ALIASES: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("苏州smt-2", "苏州smt2", "苏州2号线", "苏州二号线", "苏州b2", "smt-2", "sz-02", "sz02"), "L-SZ-02"),
-    (("苏州smt-1", "苏州smt1", "苏州1号线", "苏州一号线", "smt-1", "sz-01", "sz01"), "L-SZ-01"),
-    (("苏州3号线", "苏州三号线", "车规组装", "sz-03", "sz03"), "L-SZ-03"),
-    (("无锡1号线", "无锡一号线", "工控主板", "wx-01", "wx01"), "L-WX-01"),
-    (("无锡2号线", "无锡二号线", "伺服驱动", "wx-02", "wx02"), "L-WX-02"),
-    (("无锡3号线", "无锡三号线", "传感模块", "wx-03", "wx03"), "L-WX-03"),
-    (("成都1号线", "成都一号线", "电源主板", "cd-01", "cd01"), "L-CD-01"),
-    (("成都2号线", "成都二号线", "逆变器", "cd-02", "cd02"), "L-CD-02"),
-    (("成都3号线", "成都三号线", "电源装配", "机械臂产线", "cd-03", "cd03"), "L-CD-03"),
-)
-
-
-@dataclass
-class ParsedRequest:
-    intent: str
-    factory_id: str | None
-    line_id: str | None
-    shift_code: str | None
-    product_id: str | None
-    date_start: str
-    date_end: str
-    recent_days: int
-    custom_sql: str | None = None
 
 
 def _fmt_pct(ratio: Any) -> str:
     if ratio is None:
         return "N/A"
     return f"{float(ratio) * 100.0:.2f}%"
-
-
-def _extract_custom_sql(question: str) -> str | None:
-    fenced = _SQL_CODE_RE.search(question)
-    if fenced:
-        candidate = fenced.group(1).strip()
-        if candidate:
-            return candidate
-    if _INLINE_SQL_RE.match(question.strip()):
-        return question.strip()
-    # Handle "帮我运行 SQL: SELECT ..." or "执行查询 SELECT ..."
-    m = re.search(r"\b((?:SELECT|WITH)\b[\s\S]+)", question, re.IGNORECASE)
-    if m and any(kw in question.lower() for kw in ("sql", "select ", "with ", "查询语句", "执行")):
-        candidate = m.group(1).strip()
-        if re.search(r"\bFROM\b", candidate, re.IGNORECASE) or candidate.upper().startswith("SELECT 1"):
-            return candidate
-    return None
-
-
-def parse_question(
-    question: str,
-    context_filters: dict[str, Any] | None,
-    date_bounds: tuple[str, str],
-) -> ParsedRequest:
-    """Extract entities, time window, and analytical intent from a user question."""
-    ctx = dict(context_filters or {})
-    q_low = question.lower().strip()
-    q_compact = re.sub(r"\s+", "", q_low)
-    min_d_str, max_d_str = date_bounds
-    min_d = date.fromisoformat(min_d_str)
-    max_d = date.fromisoformat(max_d_str)
-
-    # 1. Custom SQL detection first
-    custom_sql = _extract_custom_sql(question)
-
-    # 2. Extract line_id & factory_id (question overrides dashboard context)
-    line_id: str | None = None
-    line_match = _LINE_ID_RE.search(question)
-    if line_match:
-        line_id = line_match.group(0).upper()
-    else:
-        for aliases, canonical in _LINE_ALIASES:
-            if any(alias in q_compact for alias in aliases):
-                line_id = canonical
-                break
-
-    factory_id: str | None = None
-    fac_match = _FACTORY_ID_RE.search(question)
-    if fac_match:
-        factory_id = fac_match.group(0).upper()
-    elif "苏州" in question or "suzhou" in q_low:
-        factory_id = "PLT-SZ"
-    elif "无锡" in question or "wuxi" in q_low:
-        factory_id = "PLT-WX"
-    elif "成都" in question or "chengdu" in q_low:
-        factory_id = "PLT-CD"
-
-    # Fall back to dashboard context filters only when question didn't specify scope
-    if not line_id and not factory_id and "全厂" not in question:
-        if ctx.get("line_id"):
-            line_id = str(ctx["line_id"]).strip().upper() or None
-        if ctx.get("factory_id"):
-            factory_id = str(ctx["factory_id"]).strip().upper() or None
-
-    # 3. Extract shift filter (keep None when comparing day vs night)
-    is_shift_comparison = any(
-        kw in q_low
-        for kw in ("白夜班", "白班和夜班", "白班与夜班", "班次断层", "班次对比", "day vs night", "shift gap")
-    )
-    shift_code: str | None = None
-    if "白班" in question and "夜班" in question:
-        is_shift_comparison = True
-    if not is_shift_comparison:
-        if "夜班" in question or "night" in q_low:
-            shift_code = "NIGHT"
-        elif "白班" in question or "day shift" in q_low:
-            shift_code = "DAY"
-        elif ctx.get("shift_code"):
-            shift_code = str(ctx["shift_code"]).strip().upper() or None
-
-    product_id = str(ctx["product_id"]).strip().upper() if ctx.get("product_id") else None
-
-    sku = re.search(r"PRD-[A-Z0-9-]+", question, re.I)
-    if sku:
-        product_id = sku.group().upper()
-
-    # Explicit dates or days override the slicer. Keep one inclusive window for every tool.
-    dates = re.findall(r"\d{4}-\d{2}-\d{2}", question)
-    if len(dates) > 2:
-        raise ValueError("每次仅支持一个日期区间。")
-    end_d = date.fromisoformat(dates[-1] if dates else ctx.get("date_end") or max_d_str)
-    match = re.search(r"(?:近|过去)\s*(\d+)\s*天|last\s*(\d+)\s*days?|\b(\d+)d\b", q_low)
-    if dates:
-        start_d = date.fromisoformat(dates[0])
-    elif match:
-        days = int(next(g for g in match.groups() if g))
-        if not 1 <= days <= 90:
-            raise ValueError("请选择 1 到 90 天。")
-        start_d = end_d - timedelta(days=days - 1)
-    elif ctx.get("date_start"):
-        start_d = date.fromisoformat(ctx["date_start"])
-    else:
-        start_d = max(min_d, end_d - timedelta(days=13))
-    if not min_d <= start_d <= end_d <= max_d:
-        raise ValueError(f"日期超出模拟范围 {min_d_str} 至 {max_d_str}。")
-    date_start, date_end = start_d.isoformat(), end_d.isoformat()
-    recent_days = (end_d - start_d).days + 1
-
-    if ctx.get("intent") not in (None, "anomaly", "event"):
-        raise ValueError("不支持的下钻类型。")
-    if ctx.get("intent") == "anomaly":
-        intent = "anomaly"
-        shift_code = ctx.get("shift_code") or None
-    elif ctx.get("intent") == "event":
-        if not ctx.get("event_id"):
-            raise ValueError("工单下钻需要事件编号。")
-        intent = "event"
-        shift_code = ctx.get("shift_code") or None
-    elif custom_sql:
-        intent = "custom_sql"
-    elif any(
-        k in q_low for k in ("定义", "口径", "公式", "怎么算", "如何计算", "标准作业", "交接清单", "smed")
-    ):
-        intent = "sop"
-    elif is_shift_comparison or ("夜班" in question and "低于白班" in question):
-        intent = "shift"
-    elif (
-        any(k in q_low for k in ("总览", "总体", "整体", "汇总", "总结", "概览", "是多少", "多少%"))
-        and "哪台" not in question
-    ):
-        intent = "overview"
-    elif any(
-        k in q_low for k in ("mttr", "维修时长", "修复时长", "长停机", "伺服", "servo_alarm", "哪台设备")
-    ):
-        intent = "equipment"
-    elif any(k in q_low for k in ("帕累托", "pareto", "主要停机", "停机原因", "停机时长排名")):
-        intent = "pareto"
-    elif any(k in q_low for k in ("异常", "oee", "下降", "根因", "骤降")):
-        intent = "anomaly"
-    elif any(k in q_low for k in ("缺陷", "报废", "成本", "空洞", "冷焊", "桥连", "缺件")):
-        intent = "quality"
-    elif "sop" in q_low or "规程" in question:
-        intent = "sop"
-    elif any(k in q_low for k in ("fpy", "mtbf", "kpi", "指标", "良率", "可用率", "性能率")):
-        intent = "overview"
-    else:
-        raise ValueError("未识别分析目标，请指定 KPI、停机原因、异常、质量缺陷或 SOP。")
-
-    return ParsedRequest(
-        intent=intent,
-        factory_id=factory_id,
-        line_id=line_id,
-        shift_code=shift_code,
-        product_id=product_id,
-        date_start=date_start,
-        date_end=date_end,
-        recent_days=recent_days,
-        custom_sql=custom_sql,
-    )
-
-
-def scope(req: ParsedRequest) -> dict[str, Any]:
-    return {
-        k: getattr(req, k)
-        for k in ("date_start", "date_end", "factory_id", "line_id", "product_id", "shift_code")
-    }
-
-
-def validated_request(catalog, question, context):
-    req = parse_question(question, context, catalog.get_date_bounds())
-    if req.intent == "custom_sql":
-        return req
-    dims = catalog.get_filter_options()
-    owners = {r["line_id"]: r["factory_id"] for r in dims["lines"]}
-    if len(set(_LINE_ID_RE.findall(question.upper()))) > 1:
-        raise ValueError("请一次选择一条产线，或取消产线范围。")
-    if (
-        len(set(_FACTORY_ID_RE.findall(question.upper()))) > 1
-        or sum(city in question for city in ("苏州", "无锡", "成都")) > 1
-    ):
-        raise ValueError("请一次选择一个工厂，或查询全厂。")
-    if not req.line_id and re.search(r"\d+号线", question):
-        raise ValueError("请确认工厂及产线编号。")
-    if req.line_id and req.line_id not in owners:
-        raise ValueError("未知产线，请按看板中的产线编号查询。")
-    if req.factory_id and req.factory_id not in owners.values():
-        raise ValueError("未知工厂，请确认工厂编号。")
-    if req.line_id:
-        if req.factory_id and req.factory_id != owners[req.line_id]:
-            raise ValueError("产线与工厂不匹配。")
-        req.factory_id = owners[req.line_id]
-    if req.product_id and req.product_id not in {r["product_id"] for r in dims["products"]}:
-        raise ValueError("未知产品，请确认产品编号。")
-    if req.shift_code not in (None, "DAY", "NIGHT"):
-        raise ValueError("未知班次。")
-    return req
 
 
 class OfflineReactPlanner:
@@ -315,7 +86,7 @@ class OfflineReactPlanner:
                     "latency_ms": res["latency_ms"],
                     "ok": bool(res["ok"]),
                     "error": res.get("error"),
-                    "preview_rows": res["rows"][:5],
+                    "preview_rows": res["rows"] if res["kind"] == "sql" else res["rows"][:5],
                 }
             )
             return res, evidence_ids
@@ -330,11 +101,13 @@ class OfflineReactPlanner:
         if req.intent == "shift":
             findings.append("班次比较同时查询白班与夜班。")
 
-        def finish(summary, keywords=None):
+        def finish(summary, keywords=None, *, category=None, codes=None):
             actions = []
             if keywords:
                 sop, ids = call_tool(
-                    "按问题或实际查询结果检索模拟 SOP。", "search_sop_kb", {"query": keywords, "top_k": 3}
+                    "按问题或实际查询结果检索模拟 SOP。",
+                    "search_sop_kb",
+                    {"query": keywords, "top_k": 3, "category": category, "required_tags": codes},
                 )
                 actions = _format_sop_actions(sop["rows"], ids)
                 if not ids:
@@ -359,7 +132,12 @@ class OfflineReactPlanner:
 
         if req.intent == "sop":
             findings.clear()
-            return finish("以下是模拟知识库匹配的条款，仅供演示。", question)
+            definitions = any(name in question.lower() for name in ("oee", "fpy", "mttr", "mtbf", "kpi"))
+            return finish(
+                "以下是模拟知识库匹配的条款，仅供演示。",
+                question,
+                category="Governance" if definitions else None,
+            )
 
         if req.intent == "event":
             ctx = context_filters or {}
@@ -371,13 +149,48 @@ class OfflineReactPlanner:
                 f"{event['work_order_no']} · {event['event_date']} · {event['equipment_id']} "
                 f"{event['reason_code']}，停机 {event['duration_minutes']} 分钟 {ref}。",
                 event["reason_code"] + " " + event["reason_label"],
+                codes=[event["reason_code"]],
             )
 
-        if req.intent == "overview":
-            rows, ref = fetch("query_kpi_summary", "汇总当前切片的生产和设备指标。")
+        if req.intent in ("overview", "cost", "prior", "baseline"):
+            rows, ref = fetch("query_kpi_summary", "汇总当期指标，并检查紧邻上期的数据覆盖。")
             cur = next((r for r in rows if r["period_bucket"] == "CURRENT"), None)
             if not cur:
                 return empty(ref)
+            if req.intent == "cost":
+                return finish(
+                    f"报废成本合计 ¥{cur['total_scrap_cost']:,.2f}，报废 {cur['scrap_units']} 件 {ref}。"
+                )
+            if req.intent in ("prior", "baseline"):
+                label = "紧邻上期"
+                if req.intent == "prior":
+                    previous = next((r for r in rows if r["period_bucket"] == "PREVIOUS"), None)
+                    if not previous:
+                        return finish(
+                            f"同范围上期对照样本不足，无法计算环比。上期覆盖 {cur['previous_covered_days']}/{req.recent_days} 天 {ref}。"
+                        )
+                    comparison = previous["oee"]
+                    other_ref = ref
+                else:
+                    label = "历史基线"
+                    first, _ = self.registry.catalog.get_date_bounds()
+                    if req.date_start <= first:
+                        return finish(f"无历史基线，无法判定变化 {ref}。")
+                    # Re-aggregate all earlier runs at the requested grain, even across multiple lines.
+                    prior_end = (date.fromisoformat(req.date_start) - timedelta(days=1)).isoformat()
+                    past, other_ref = fetch(
+                        "query_kpi_summary",
+                        "汇总窗口起点前的同范围全部历史。",
+                        date_start=first,
+                        date_end=prior_end,
+                    )
+                    comparison = next((r["oee"] for r in past if r["period_bucket"] == "CURRENT"), None)
+                    if comparison is None:
+                        return finish(f"历史基线样本不足 {other_ref}。")
+                return finish(
+                    f"当期 OEE {_fmt_pct(cur['oee'])} {ref}，{label} {_fmt_pct(comparison)} {other_ref}，"
+                    f"变化 {(cur['oee'] - comparison) * 100:+.2f} pp。"
+                )
             findings.append(
                 f"A {_fmt_pct(cur['availability'])}，P {_fmt_pct(cur['performance'])}，"
                 f"节拍加权 Q {_fmt_pct(cur['quality_oee'])}。设备故障 {cur['equipment_failures']} 次，"
@@ -386,32 +199,46 @@ class OfflineReactPlanner:
             return finish(
                 f"OEE {_fmt_pct(cur['oee'])}，计件 FPY {_fmt_pct(cur['quality_fpy'])} {ref}。",
                 "OEE FPY MTTR 口径",
+                category="Governance",
             )
 
         if req.intent == "equipment":
-            rows, ref = fetch("rank_equipment_reliability", "跨所有符合条件的设备按故障维修均值排名。")
-            if not rows:
-                return empty(ref)
-            stop = min(rows, key=lambda r: r["stop_rank"])
-            findings.append(
-                f"若统计全部非计划停机，均时最高为 {stop['equipment_id']}，"
-                f"{stop['avg_stop_min']:.2f} 分钟，{stop['unplanned_events']} 次 {ref}。"
+            rows, ref = fetch(
+                "rank_equipment_reliability",
+                "核对指定设备或按设备比较故障均时和样本量。",
+                equipment_id=req.equipment_id,
             )
-            top = rows[0]
-            if not top["failures"]:
-                return finish(f"该范围没有设备故障，无法计算 MTTR {ref}。")
+            if not rows:
+                return finish(f"{req.equipment_id or '当前范围'} 无非计划停机样本，无法计算 MTTR {ref}。")
+            machines = [r for r in rows if r["failures"]]
+            direction = "最低" if req.lowest else "最高"
+            if not req.equipment_id:
+                stop = min(rows, key=lambda r: r["avg_stop_min"] if req.lowest else -r["avg_stop_min"])
+                findings.append(
+                    f"若统计全部非计划停机，均时{direction}为 {stop['equipment_id']}，"
+                    f"{stop['avg_stop_min']:.2f} 分钟，{stop['unplanned_events']} 次 {ref}。"
+                )
+            if not machines:
+                return finish(f"{req.equipment_id or '当前范围'} 没有设备故障，无法计算 MTTR {ref}。")
+            # Exclude NULL means before ordering. Use the same unrounded values in both directions.
+            top = min(
+                machines, key=lambda r: (r["mttr_min"] if req.lowest else -r["mttr_min"], r["equipment_id"])
+            )
+            prefix = "设备故障 MTTR " + direction + "为 " if not req.equipment_id else "设备 MTTR · "
             summary = (
-                f"设备故障 MTTR 最高为 {top['equipment_id']}（{top['line_id']}），"
+                f"{prefix}{top['equipment_id']}（{top['line_id']}），"
                 f"{top['mttr_min']:.2f} 分钟，样本 {top['failures']} 次 {ref}。"
             )
             if top["failures"] < 3:
-                findings.append("样本不足三次，排名仅描述本期观测。")
-            kpis, kref = fetch(
-                "query_kpi_summary", "对照该设备所在产线，不把产线均值当成设备均值。", line_id=top["line_id"]
-            )
-            line = next(r for r in kpis if r["period_bucket"] == "CURRENT")
-            findings.append(f"所属产线的设备故障 MTTR {minutes(line['mttr_min'])} {kref}。")
-            return finish(summary, f"{top['equipment_id']} {top['equipment_name']} MTTR")
+                findings.append("样本不足三次，均时仅描述本期观测。")
+            if not req.equipment_id:
+                kpis, kref = fetch(
+                    "query_kpi_summary", "对照设备所属产线的故障均时。", line_id=top["line_id"]
+                )
+                line = next(r for r in kpis if r["period_bucket"] == "CURRENT")
+                findings.append(f"所属产线的设备故障 MTTR {minutes(line['mttr_min'])} {kref}。")
+            codes = top["repair_codes"].split(",")
+            return finish(summary, " ".join(codes), category="Equipment", codes=codes)
 
         if req.intent in ("pareto", "quality"):
             quality = req.intent == "quality"
@@ -422,20 +249,26 @@ class OfflineReactPlanner:
             if not rows:
                 return empty(ref)
             if quality:
-                rows.sort(key=lambda r: -r["total_scrap_cost"])
+                rows = sorted(rows, key=lambda r: -r["total_scrap_cost"])
                 findings.extend(
                     f"{r['defect_code']} · {r['total_defect_qty']} 件，报废 ¥{r['total_scrap_cost']:,.2f} {ref}"
                     for r in rows[:3]
                 )
                 return finish(
-                    f"报废成本最高的缺陷为 {rows[0]['defect_code']} {ref}。", rows[0]["defect_code"]
+                    f"报废成本最高的缺陷为 {rows[0]['defect_code']} {ref}。",
+                    rows[0]["defect_code"],
+                    codes=[rows[0]["defect_code"]],
                 )
             findings.extend(
                 f"{r['reason_code']} · {r['total_minutes']} 分钟，{r['share_pct']}%，"
                 f"主要设备 {r['top_equipment_id']} {ref}"
                 for r in rows[:3]
             )
-            return finish(f"非计划停机耗时最多的是 {rows[0]['reason_code']} {ref}。", rows[0]["reason_code"])
+            return finish(
+                f"非计划停机耗时最多的是 {rows[0]['reason_code']} {ref}。",
+                rows[0]["reason_code"],
+                codes=[rows[0]["reason_code"]],
+            )
 
         # A normal line, missing baseline or missing shift cannot support a causal diagnosis.
         rows, ref = fetch("detect_line_anomalies", "检查选定期间与此前基线，验证提问前提。")
@@ -453,6 +286,8 @@ class OfflineReactPlanner:
         findings.append(f"{line_id} 近期 OEE {_fmt_pct(target['recent_oee'])}，{baseline} {ref}。")
         if gap is not None:
             findings.append(f"白班减夜班 {gap:+.2f} pp {ref}。")
+        if target["severity"] == "INSUFFICIENT_DATA":
+            return finish(f"{line_id} 样本不足，缺少历史基线、两班对照和设备维修样本，无法评估 {ref}。")
         if req.intent == "shift" and not target["gap_level"]:
             return finish(f"未发现达到 5 pp 阈值的夜班落差 {ref}。")
         if target["severity"] == "NORMAL":
@@ -461,7 +296,7 @@ class OfflineReactPlanner:
             if not target["drop_level"]:
                 return finish(f"未发现可确认的 OEE 下滑预警 {ref}。")
         for row in rows:
-            if row["line_id"] != line_id and row["severity"] != "NORMAL":
+            if row["line_id"] != line_id and row["severity"] in ("WARNING", "CRITICAL"):
                 findings.append(f"另有 {row['line_id']} · {row['anomaly_type']} {ref}。")
         filters["line_id"] = line_id
         if req.intent == "shift" or target["anomaly_type"] == "NIGHT_SHIFT_GAP":
@@ -486,6 +321,7 @@ class OfflineReactPlanner:
             f"{line_id} · {target['severity']} · {target['anomaly_type']} {ref}。"
             "同期停机与缺陷提供排查线索，因果关系待核实。",
             " ".join(keywords),
+            codes=keywords,
         )
 
     def _handle_custom_sql(

@@ -165,6 +165,13 @@ class QueryCatalog:
         max_d = str(row["max_d"] or "2026-12-27")
         return min_d, max_d
 
+    def equipment_line(self, equipment_id: str) -> str:
+        with get_ro_connection(self.db_path) as db:
+            row = db.execute("SELECT line_id FROM dim_equipment WHERE equipment_id=?", (equipment_id,)).fetchone()
+        if not row:
+            raise ValueError("未知设备，请核对设备编号。")
+        return row[0]
+
     def get_filter_options(self) -> dict[str, Any]:
         """Return all dimension values & preset date ranges for Power BI slicers."""
         min_d_str, max_d_str = self.get_date_bounds()
@@ -255,6 +262,10 @@ class QueryCatalog:
         }
         if base["shift_code"]:
             base["shift_code"] = base["shift_code"].upper()
+
+        if query_id == "equipment_reliability":
+            base["equipment_id"] = _clean_optional_str(raw.get("equipment_id"))
+            return base
 
         if query_id == "kpi_overview":
             # Compute equal-length immediately preceding comparison period if not explicitly given.

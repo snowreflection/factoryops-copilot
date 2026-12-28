@@ -20,7 +20,8 @@ from typing import Any
 import httpx
 
 from app.agent.planner_llm import LlmFunctionCallingPlanner, LlmPlannerError
-from app.agent.planner_offline import OfflineReactPlanner, validated_request
+from app.agent.planner_offline import OfflineReactPlanner
+from app.agent.request import validated_request
 from app.agent.tools import ToolRegistry
 from app.config import Settings
 from app.db.connection import get_rw_connection
@@ -35,7 +36,11 @@ _SYSTEM_TABLE_RE = re.compile(
     r"\b(?:sqlite_master|sqlite_schema|sqlite_temp_master|agent_runs|agent_tool_calls|sop_sections_fts)\b",
     re.IGNORECASE,
 )
+# Match both verb-object orders, including mixed requests. Reject the entire request.
+_BUSINESS_RECORD = r"(?:工单|设备|故障|记录|数据|事件|产线|缺陷|班次|停机|报表)"
+_MUTATION = r"(?:删掉|删除|清空|清除|抹掉|覆盖|篡改|改写|写入|新增|修改|更新)"
 _CN_WRITE_INTENT_RE = re.compile(
+    rf"{_MUTATION}[^。！？\n]*{_BUSINESS_RECORD}|{_BUSINESS_RECORD}[^。！？\n]*{_MUTATION}|"
     r"(?:删库|删除数据|删除记录|删掉.*(?:数据|记录|表)|清空.*(?:表|库|数据)|修改.*(?:数据库|数据表|oee数据|良率数据|停机记录)|"
     r"更新.*(?:数据库|数据表|记录)|写入数据库|篡改|覆盖原始数据|sql注入|绕过只读|"
     r"(?:把|将)[^。！？\n]*(?:数据库|数据表|表里|表中|数据|记录|表|库|oee|fpy|良率|停机|缺陷)[^。！？\n]*(?:直接|全部|统统)?(?:删除|删掉|清除|清空|修改|改成|改为|更新|覆盖|篡改|抹掉))",

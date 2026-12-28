@@ -14,6 +14,7 @@ Covers:
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -180,7 +181,16 @@ def test_10_plant_wide_anomaly_scan(orchestrator) -> None:
     assert "[SQL#" in res["answer"]
 
 
-def test_11_downtime_pareto_analysis_question(orchestrator) -> None:
+def assert_references(res, query):
+    cited = set(re.findall(r"\[((?:SQL|SOP)#\d+)\]", res["answer"]))
+    known = {c["id"] for c in res["citations"]}
+    assert cited and cited <= known
+    assert any(c["id"] in cited and c.get("sql_id")==query for c in res["citations"])
+    assert all(any(c in step['evidence_id'].split(', ') for step in res["steps"]
+                   if step["ok"] and step["row_count"] and step["evidence_id"]) for c in cited)
+
+
+def test_11_downtime_pareto_analysis_question(orchestrator, seeded_db_path) -> None:
     res = orchestrator.ask("近30天全厂非计划停机的 80/20 帕累托前三大停机原因是什么？")
     assert res["status"] == "completed"
     tool_names = [s["tool_name"] for s in res["steps"]]
@@ -188,12 +198,31 @@ def test_11_downtime_pareto_analysis_question(orchestrator) -> None:
     assert "[SQL#" in res["answer"]
 
 
-def test_12_quality_defects_breakdown_question(orchestrator) -> None:
+    assert_references(res,"downtime_pareto")
+    with get_ro_connection(seeded_db_path) as db:
+        top = db.execute("""SELECT reason_code,SUM(duration_minutes) FROM fact_downtime_events
+            WHERE event_date>='2026-11-28' AND is_planned=0 GROUP BY reason_code
+            ORDER BY SUM(duration_minutes) DESC, reason_code LIMIT 3""").fetchall()
+    assert len(top)==3
+    for item,(reason,minutes) in zip(res['sections']['findings'][1:], top, strict=True):
+        assert reason in item and f"{minutes:.1f}" in item and item in res['answer']
+
+
+def test_12_quality_defects_breakdown_question(orchestrator, seeded_db_path) -> None:
     res = orchestrator.ask("近30天哪些质量缺陷导致的报废成本最高？")
     assert res["status"] == "completed"
     tool_names = [s["tool_name"] for s in res["steps"]]
     assert "analyze_quality_defects" in tool_names
     assert "[SQL#" in res["answer"]
+
+
+    assert_references(res,"quality_defects_breakdown")
+    with get_ro_connection(seeded_db_path) as db:
+        top = db.execute("""SELECT defect_code,SUM(scrap_cost) FROM fact_quality_defects
+            WHERE defect_date>='2026-11-28' GROUP BY defect_code ORDER BY SUM(scrap_cost) DESC LIMIT 3""").fetchall()
+    assert len(top)==3 and top[0][0] in res["sections"]["summary"]
+    for item,(code,cost) in zip(res['sections']['findings'][1:],top,strict=True):
+        assert code in item and f"¥{cost:,.2f}" in item and item in res['answer']
 
 
 def test_13_kpi_summary_respects_context_filters(orchestrator) -> None:

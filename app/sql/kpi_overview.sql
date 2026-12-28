@@ -36,6 +36,14 @@ WITH filtered_runs AS (
       AND (:shift_code IS NULL OR r.shift_code = :shift_code)
       AND (:product_id IS NULL OR p.product_id = :product_id)
 ),
+-- Coverage is a property of the source calendar. A product need not run every day.
+calendar AS (
+    SELECT COUNT(DISTINCT run_date) FILTER (WHERE run_date BETWEEN :prev_start AND :prev_end) AS previous_covered_days,
+           COUNT(DISTINCT run_date) FILTER (WHERE run_date BETWEEN :date_start AND :date_end) AS current_covered_days,
+           julianday(:date_end) - julianday(:date_start) + 1 AS required_days
+    FROM fact_production_runs
+    WHERE run_date BETWEEN :prev_start AND :date_end
+),
 run_agg AS (
     SELECT
         period_bucket,
@@ -78,6 +86,7 @@ defect_agg AS (
 )
 SELECT
     ra.period_bucket,
+    cal.previous_covered_days, cal.current_covered_days,
     ra.shift_count,
     ROUND(ra.total_planned_min, 1) AS total_planned_min,
     ROUND(ra.total_operating_min, 1) AS total_operating_min,
@@ -100,6 +109,10 @@ SELECT
     ROUND(ra.total_operating_min / NULLIF(da.failures, 0), 1) AS mtbf_min,
     ROUND(da.repair_min / NULLIF(da.failures, 0), 1) AS mttr_min
 FROM run_agg ra
+CROSS JOIN calendar cal
 LEFT JOIN dt_agg da ON ra.period_bucket = da.period_bucket
 LEFT JOIN defect_agg qa ON ra.period_bucket = qa.period_bucket
+-- Suppress partial comparisons in BI, SQL replay and both planners alike.
+WHERE ra.period_bucket = 'CURRENT'
+   OR (cal.previous_covered_days = cal.required_days AND cal.current_covered_days = cal.required_days)
 ORDER BY CASE WHEN ra.period_bucket = 'CURRENT' THEN 0 ELSE 1 END;

@@ -86,6 +86,8 @@ def execute_named(request: Request, query_id: str, filters: dict[str, str | int 
         "include_planned",
         "limit",
     }
+    if query_id == "equipment_reliability":
+        allowed.add("equipment_id")
     if set(filters) - allowed:
         raise HTTPException(422, "命名查询仅接受看板筛选条件。")
     if query_id == "drilldown_events":

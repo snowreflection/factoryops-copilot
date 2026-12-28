@@ -5,7 +5,7 @@
 -- =============================================================================
 -- 检测三类典型制造数字化异常信号（按根因指向性优先级归类）：
 -- 1) 白班与夜班 OEE 断层 >= 8.0 pp (CRITICAL / NIGHT_SHIFT_GAP) 或 >= 5.0 pp (WARNING)
--- 2) 近期非计划停机 MTTR >= 26.0 分钟 (CRITICAL / HIGH_MTTR_BREAKDOWN) 或 >= 22.0 分钟 (WARNING)
+-- 2) 近期非计划设备故障 MTTR >= 26.0 分钟 (CRITICAL / HIGH_MTTR_BREAKDOWN) 或 >= 22.0 分钟 (WARNING)
 -- 3) 近期 OEE 较历史基线骤降 <= -6.0 pp (CRITICAL / OEE_SUDDEN_DROP) 或 <= -3.5 pp (WARNING / OEE_DRIFT)
 
 WITH scoped_runs AS (
@@ -114,11 +114,15 @@ scored AS (
     LEFT JOIN recent_top_reason rtr ON lc.line_id = rtr.line_id AND rtr.rn = 1
 ),
 levels AS (
-    SELECT *, MAX(gap_level,repair_level,drop_level) AS level FROM scored
+    SELECT *, MAX(gap_level,repair_level,drop_level) AS level,
+           (baseline_oee IS NOT NULL) + (shift_gap_pp IS NOT NULL)
+               + (recent_mttr_min IS NOT NULL) AS evaluable_signals
+    FROM scored
 ),
 classified AS (
-    SELECT *, CASE level WHEN 2 THEN 'CRITICAL' WHEN 1 THEN 'WARNING' ELSE 'NORMAL' END AS severity,
-           CASE WHEN level=0 THEN 'STABLE'
+    SELECT *, CASE WHEN evaluable_signals=0 THEN 'INSUFFICIENT_DATA'
+                   WHEN level=2 THEN 'CRITICAL' WHEN level=1 THEN 'WARNING' ELSE 'NORMAL' END AS severity,
+           CASE WHEN evaluable_signals=0 THEN 'INSUFFICIENT_DATA' WHEN level=0 THEN 'STABLE'
                 WHEN gap_level=level THEN 'NIGHT_SHIFT_GAP'
                 WHEN repair_level=level THEN 'HIGH_MTTR_BREAKDOWN'
                 WHEN level=2 THEN 'OEE_SUDDEN_DROP' ELSE 'OEE_DRIFT' END AS anomaly_type
@@ -127,7 +131,7 @@ classified AS (
 SELECT *,
     RANK() OVER (
         ORDER BY
-            CASE severity WHEN 'CRITICAL' THEN 0 WHEN 'WARNING' THEN 1 ELSE 2 END ASC,
+            CASE severity WHEN 'CRITICAL' THEN 0 WHEN 'WARNING' THEN 1 WHEN 'NORMAL' THEN 2 ELSE 3 END ASC,
             oee_drop_pp ASC,
             recent_mttr_min DESC
     ) AS alert_rank

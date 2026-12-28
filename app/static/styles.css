@@ -1221,6 +1221,16 @@ body {
   word-break: break-all;
 }
 
+.trace-results summary {
+  color: #075985;
+  cursor: pointer;
+  font-weight: 600;
+  margin-top: 8px;
+}
+.trace-results .trace-preview-wrap { max-height: 320px; }
+.trace-results th { position: sticky; top: 0; }
+.severity-pill--insufficient_data { color: #475569; background: #f1f5f9; }
+
 .trace-preview-wrap {
   margin-top: 8px;
   overflow-x: auto;

@@ -298,3 +298,43 @@ def test_mobile_architecture_html_zero_overflow_offline_and_interactive() -> Non
     )
     assert console_errors == [], f"Console errors in architecture.html: {console_errors}"
     assert page_errors == [], f"Page errors in architecture.html: {page_errors}"
+
+
+def test_coverage_missing_signals_and_complete_evidence(live_server_url):
+    with sync_playwright() as p:
+        browser = launch_browser(p)
+        page = browser.new_page()
+        page.set_default_timeout(6000)
+        page.goto(live_server_url, wait_until="networkidle")
+        page.locator("#filter-date-start").fill("2026-09-30")
+        page.locator("#filter-date-end").fill("2026-10-29")
+        page.wait_for_function("() => document.querySelector('#kpi-dt-val').innerText.includes('7,252')")
+        assert "不足" in page.locator("#kpi-dt-delta").inner_text()
+        page.locator("#filter-date-start").fill("2026-09-29")
+        page.locator("#filter-date-end").fill("2026-09-29")
+        page.locator("#filter-line").select_option("L-SZ-02")
+        page.locator("#filter-shift").select_option("DAY")
+        page.wait_for_function("() => document.querySelector('#kpi-oee-val').innerText==='89.3%'")
+        assert "样本不足" in page.locator("#kpi-alerts-badge").inner_text()
+        assert "正常" not in page.locator(".btn-diagnose").first.inner_text()
+        page.locator("#tab-agent").click()
+        page.locator("#btn-clear-context").click()
+        page.locator("#agent-input").fill("无锡近30天哪台设备 MTTR 最高？")
+        page.locator("#btn-agent-send").click()
+        first = page.locator("#inspector-panel-trace .trace-step").first
+        first.locator("summary").click()
+        assert first.locator("tbody tr").count() == 9
+        assert "mttr_min" in first.inner_text() and "14.30" in first.inner_text()
+        assert "18.01" in first.locator("tr").filter(has_text="EQ-WX03-RF1").inner_text()
+        # An older answer's SQL#1 must reopen its own evidence after another turn.
+        page.locator("#agent-input").fill("全厂近30天报废成本是多少？")
+        page.locator("#btn-agent-send").click()
+        page.locator(".msg-summary").filter(has_text="637,603.00").wait_for()
+        assert "query_kpi_summary" in first.inner_text()
+        old_answer = page.locator(".msg-summary").filter(has_text="EQ-WX01-PN1")
+        assert old_answer.count() == 1
+        old_answer.locator(".cite-token--sql").click()
+        assert first.locator("details[open]").count() == 1
+        assert "rank_equipment_reliability" in first.inner_text()
+        assert "18.01" in first.locator("tr").filter(has_text="EQ-WX03-RF1").inner_text()
+        browser.close()

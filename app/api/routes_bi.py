@@ -243,6 +243,18 @@ def get_kpi_overview(
 
     current = next((r for r in result["rows"] if r.get("period_bucket") == "CURRENT"), None)
     previous = next((r for r in result["rows"] if r.get("period_bucket") == "PREVIOUS"), None)
+    coverage = current or previous or {}
+    previous_days = coverage.get("previous_covered_days")
+    current_days = coverage.get("current_covered_days")
+    reason = None
+    if not current:
+        reason = "当前筛选无生产记录"
+    elif previous_days != span_days:
+        reason = f"上期覆盖不足 {previous_days}/{span_days} 天"
+    elif current_days != span_days:
+        reason = f"当期覆盖不足 {current_days}/{span_days} 天"
+    elif not previous:
+        reason = "上期无同范围生产记录"
     deltas = _compute_kpi_deltas(current, previous)
 
     recent_days = span_days
@@ -260,6 +272,9 @@ def get_kpi_overview(
             "prev_start": prev_start.isoformat(),
             "prev_end": prev_end.isoformat(),
             "span_days": span_days,
+            "previous_covered_days": previous_days,
+            "current_covered_days": current_days,
+            "comparison_reason": reason,
         },
         "current": current,
         "previous": previous,
@@ -268,6 +283,7 @@ def get_kpi_overview(
             "total": critical_count + warning_count,
             "critical": critical_count,
             "warning": warning_count,
+            "insufficient": sum(r["severity"] == "INSUFFICIENT_DATA" for r in anom_res["rows"]),
             "recent_days": recent_days,
         },
         "rows": result["rows"],

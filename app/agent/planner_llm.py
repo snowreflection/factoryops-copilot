@@ -16,7 +16,8 @@ from typing import Any
 
 import httpx
 
-from app.agent.planner_offline import ParsedRequest, _fmt_pct, scope
+from app.agent.request import ParsedRequest, scope
+from app.agent.planner_offline import _fmt_pct, minutes
 from app.agent.tools import ToolRegistry
 from app.config import Settings
 
@@ -65,6 +66,9 @@ class LlmFunctionCallingPlanner:
             "Content-Type": "application/json",
         }
 
+        # Specialized comparisons, direct lookups and definitions have deterministic renderers.
+        if req.intent not in ("equipment", "anomaly", "overview") or req.equipment_id or req.lowest:
+            raise LlmPlannerError("此查询由本地专用口径处理。")
         expected = scope(req)
         user_prompt = question + "\nQuery scope: " + json.dumps(expected)
         messages: list[dict[str, Any]] = [
@@ -132,7 +136,10 @@ class LlmFunctionCallingPlanner:
                         t["function"]["name"] for t in tools_payload
                     }:
                         raise LlmPlannerError("无效工具或参数")
-                    if tool_name != "search_sop_kb":
+                    if tool_name == "search_sop_kb":
+                        if set(parsed_args) - {"query", "category", "top_k"}:
+                            raise LlmPlannerError("无效的知识库参数")
+                    else:
                         # The model cannot silently expand a slicer or change the time period.
                         allowed = {**expected, "recent_days": req.recent_days, "include_planned": False}
                         if any(k not in allowed or v != allowed[k] for k, v in parsed_args.items()):
@@ -170,6 +177,8 @@ class LlmFunctionCallingPlanner:
                                     "section_id": hit["section_id"],
                                     "title": f"{hit['doc_id']} · {hit['doc_title']} — {hit['section_title']}",
                                     "snippet": hit["snippet"],
+                                    "category": hit["category"],
+                                    "tags": [t.strip() for t in hit["tags"].split(",")],
                                 }
                             )
 
@@ -185,7 +194,7 @@ class LlmFunctionCallingPlanner:
                             "latency_ms": res["latency_ms"],
                             "ok": bool(res["ok"]),
                             "error": res.get("error"),
-                            "preview_rows": res["rows"][:5],
+                            "preview_rows": res["rows"] if res["kind"] == "sql" else res["rows"][:5],
                         }
                     )
 
@@ -227,11 +236,8 @@ def render_evidence(intent, text, steps, citations):
         raise LlmPlannerError("缺失或虚构的证据编号")
     required = {
         "anomaly": "anomaly_detection",
-        "shift": "anomaly_detection",
         "equipment": "equipment_reliability",
         "overview": "kpi_overview",
-        "pareto": "downtime_pareto",
-        "quality": "quality_defects_breakdown",
     }
     source = next(
         (
@@ -241,35 +247,40 @@ def render_evidence(intent, text, steps, citations):
         ),
         None,
     )
-    actions = [
-        f"{c['title']} · {c['snippet']} [{c['id']}]"
-        for c in citations
-        if c["kind"] == "sop" and c["id"] in ids
-    ]
-    if not actions or (intent != "sop" and not source):
+    selected = [c for c in citations if c["kind"] == "sop" and c["id"] in ids]
+    if not source or not selected or {source["evidence_id"], *(c["id"] for c in selected)} != ids:
         raise LlmPlannerError("未引用所需工具的有效结果")
-    summary = "模拟知识库匹配条款"
-    findings = []
-    if source:
-        row = source["preview_rows"][0]
-        if intent == "anomaly" and row["severity"] != "NORMAL" and row["drop_level"]:
-            summary = (
-                f"{row['line_id']} · {row['anomaly_type']} · OEE {_fmt_pct(row['recent_oee'])}，"
-                f"较基线 {row['oee_drop_pp']:+.2f} pp，主要停机码 {row['top_reason_code']}"
-            )
-            if not row["top_reason_code"] or not any(row["top_reason_code"] in action for action in actions):
-                raise LlmPlannerError("SOP 未匹配主要停机码")
-        elif intent == "overview" and row.get("period_bucket") == "CURRENT":
-            summary = f"OEE {_fmt_pct(row['oee'])}，计件 FPY {_fmt_pct(row['quality_fpy'])}"
-        elif intent == "equipment" and row["failures"]:
-            summary = (
-                f"{row['equipment_id']} · 设备故障 MTTR {row['mttr_min']:.2f} 分钟，{row['failures']} 次"
-            )
-        else:
-            raise LlmPlannerError("此类结果使用本地规则复核")
-        args = source["arguments"]
-        summary = f"{args['date_start']} 至 {args['date_end']} · {summary} [{source['evidence_id']}]"
-        findings.append("结论取自选定工具的实际返回值，相关性不代表因果。")
+    row = source["preview_rows"][0]
+    # Validate every cited document against structured catalog tags rather than free text.
+    if intent == "anomaly" and row["drop_level"] and row["top_reason_code"] != "NONE":
+        tags = {row["top_reason_code"]}
+        category = None
+        summary = (
+            f"{row['line_id']} · {row['anomaly_type']} · OEE {_fmt_pct(row['recent_oee'])}，"
+            f"较基线 {row['oee_drop_pp']:+.2f} pp，主要停机码 {row['top_reason_code']}"
+        )
+    elif intent == "overview" and row.get("period_bucket") == "CURRENT":
+        tags = {"OEE", "FPY", "MTTR", "MTBF"}
+        category = "Governance"
+        summary = (
+            f"OEE {_fmt_pct(row['oee'])}，计件 FPY {_fmt_pct(row['quality_fpy'])}，"
+            f"设备故障 {row['equipment_failures']} 次，MTTR {minutes(row['mttr_min'])}，"
+            f"MTBF {minutes(row['mtbf_min'])}，A {_fmt_pct(row['availability'])}，P {_fmt_pct(row['performance'])}"
+        )
+    elif intent == "equipment" and row["failures"]:
+        tags = set(row["repair_codes"].split(","))
+        category = "Equipment"
+        summary = (
+            f"{row['equipment_id']} · 设备故障 MTTR 最高 {row['mttr_min']:.2f} 分钟，{row['failures']} 次"
+        )
+    else:
+        raise LlmPlannerError("此类结果使用本地规则复核")
+    if any((category and c["category"] != category) or not tags.intersection(c["tags"]) for c in selected):
+        raise LlmPlannerError("SOP 与指标或实际故障码不匹配")
+    actions = [f"{c['title']} · {c['snippet']} [{c['id']}]" for c in selected]
+    args = source["arguments"]
+    summary = f"{args['date_start']} 至 {args['date_end']} · {summary} [{source['evidence_id']}]"
+    findings = ["结论取自选定工具的实际返回值，相关性不代表因果。"]
     return {
         "status": "completed",
         "sections": {"summary": summary, "findings": findings, "actions": actions},

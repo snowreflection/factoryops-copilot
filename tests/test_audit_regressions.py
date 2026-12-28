@@ -221,7 +221,7 @@ def test_scoped_history_and_protected_initialization(isolated_db_settings):
 
 
 @pytest.mark.parametrize("days", [14, 30, 90])
-def test_named_replay_matches_catalog(api_client, query_catalog, days):
+def test_named_replay_matches_catalog(api_client, query_catalog, days, seeded_db_path):
     from datetime import date, timedelta
 
     params = dict(date_start=str(date(2026, 12, 27) - timedelta(days=days - 1)), date_end="2026-12-27")
@@ -232,6 +232,25 @@ def test_named_replay_matches_catalog(api_client, query_catalog, days):
         data = response.json()
         assert data["rows"] == query_catalog.run_named_query(qid, params)["rows"]
         assert data["explain_plan"] and data["ok"]
+        if qid == "oee_daily_trend":
+            with get_ro_connection(seeded_db_path) as db:
+                raw = db.execute(
+                    """SELECT run_date,good_units,ideal_cycle_sec,planned_minutes
+                     FROM fact_production_runs WHERE run_date BETWEEN ? AND ?""",
+                    (params["date_start"], params["date_end"]),
+                ).fetchall()
+            daily = {}
+            for day, good, cycle, planned in raw:
+                bucket = daily.setdefault(day, [0, 0])
+                bucket[0] += good * cycle
+                bucket[1] += planned * 60
+            assert [r["run_date"] for r in data["rows"]] == sorted(daily)
+            assert len(daily) == days
+            ratios = [a / b for a, b in (daily[k] for k in sorted(daily))]
+            for i, row in enumerate(data["rows"]):
+                window = ratios[max(0, i - 6) : i + 1]
+                assert abs(row["oee"] - ratios[i]) <= 5.00001e-5
+                assert abs(row["oee_ma7"] - sum(window) / len(window)) <= 5.00001e-5
     assert api_client.post("/api/sql/named/kpi_overview", json={"sql": "SELECT 1"}).status_code == 422
     assert api_client.post("/api/sql/named/unknown", json={}).status_code == 404
 

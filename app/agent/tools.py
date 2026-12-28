@@ -251,7 +251,10 @@ class ToolRegistry:
                     "type": "function",
                     "function": {
                         "name": name,
-                        "parameters": common,
+                        "parameters": {
+                            **common,
+                            "properties": {**common["properties"], "equipment_id": {"type": "string"}},
+                        },
                         "description": "Rank machines by Equipment repair MTTR and separately by all unplanned stops.",
                     },
                 },
@@ -322,12 +325,28 @@ class ToolRegistry:
                 query_text = str(args.get("query", "")).strip()
                 top_k = int(args.get("top_k", 3) or 3)
                 category = args.get("category")
-                hits = search_sop(self.settings.db_path, query=query_text, top_k=top_k, category=category)
+                # FTS orders candidates. Operational guidance must also match an observed code.
+                required = set(args.get("required_tags") or [])
+                hits = search_sop(
+                    self.settings.db_path,
+                    query=query_text,
+                    top_k=12 if required else top_k,
+                    category=category,
+                )
+                if required:
+                    hits = [
+                        h for h in hits if required.intersection(t.strip() for t in h["tags"].split(","))
+                    ][:top_k]
                 elapsed_ms = (time.perf_counter() - t0) * 1000.0
                 return {
                     "ok": True,
                     "tool_name": tool_name,
-                    "arguments": {"query": query_text, "top_k": top_k, "category": category},
+                    "arguments": {
+                        "query": query_text,
+                        "top_k": top_k,
+                        "category": category,
+                        "required_tags": sorted(required),
+                    },
                     "kind": "sop",
                     "sql_id": None,
                     "title": f"SOP 知识库检索：{query_text}",
