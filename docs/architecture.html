@@ -1,0 +1,2127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FactoryOps Copilot · 系统架构、SQL 建模与外企面试深挖手册</title>
+  <style>
+    :root {
+      --bg: #F3F5F8;
+      --surface: #FFFFFF;
+      --surface-soft: #F8FAFC;
+      --ink: #0F172A;
+      --ink-2: #334155;
+      --ink-muted: #64748B;
+      --border: #E2E8F0;
+      --border-strong: #CBD5E1;
+      --brand: #0284C7;
+      --brand-dark: #0369A1;
+      --brand-soft: #E0F2FE;
+      --slate-deep: #0F172A;
+      --slate-mid: #1E293B;
+      --ok: #059669;
+      --ok-soft: #D1FAE5;
+      --warn: #D97706;
+      --warn-soft: #FEF3C7;
+      --danger: #DC2626;
+      --danger-soft: #FEE2E2;
+      --violet: #6D28D9;
+      --violet-soft: #EDE9FE;
+      --radius: 14px;
+      --radius-sm: 10px;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, "SFMono-Regular", Menlo, Monaco, monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-text-size-adjust: 100%;
+      max-width: 100%;
+      overflow-x: clip;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      max-width: 100%;
+      overflow-x: clip;
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.68;
+      color: var(--ink);
+      background: var(--bg);
+    }
+
+    /* Top Simulation Disclosure Banner */
+    .sim-banner {
+      background: linear-gradient(90deg, #78350F 0%, #B45309 50%, #92400E 100%);
+      color: #FFFBEB;
+      font-size: 12.5px;
+      line-height: 1.5;
+      padding: 10px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+    }
+
+    .sim-banner-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 12px;
+    }
+
+    .sim-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      font-weight: 700;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+
+    /* Hero Header */
+    .hero {
+      background: linear-gradient(135deg, #0F172A 0%, #1E293B 58%, #0C4A6E 100%);
+      color: #F8FAFC;
+      padding: 26px 14px 24px;
+      border-bottom: 3px solid var(--brand);
+    }
+
+    .hero-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+    }
+
+    .hero-eyebrow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+
+    .badge-sky {
+      background: rgba(56, 189, 248, 0.18);
+      color: #BAE6FD;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+
+    .badge-emerald {
+      background: rgba(16, 185, 129, 0.18);
+      color: #A7F3D0;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+
+    .badge-amber {
+      background: rgba(245, 158, 11, 0.2);
+      color: #FDE68A;
+      border: 1px solid rgba(245, 158, 11, 0.4);
+    }
+
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: 24px;
+      line-height: 1.28;
+      letter-spacing: -0.01em;
+      color: #FFFFFF;
+    }
+
+    .hero-sub {
+      margin: 0 0 18px;
+      font-size: 14.5px;
+      color: #CBD5E1;
+      max-width: 780px;
+    }
+
+    .hero-stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .stat-chip {
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      min-width: 0;
+    }
+
+    .stat-val {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: #38BDF8;
+      line-height: 1.25;
+    }
+
+    .stat-lbl {
+      font-size: 12px;
+      color: #CBD5E1;
+      margin-top: 2px;
+    }
+
+    /* Sticky Mobile-First Section Navigation */
+    .toc-bar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      width: 100%;
+      max-width: 100%;
+    }
+
+    .toc-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 8px 14px;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: thin;
+    }
+
+    .toc-link {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      min-height: 38px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      color: var(--ink-2);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .toc-link:hover,
+    .toc-link:focus-visible {
+      background: var(--brand-soft);
+      border-color: var(--brand);
+      color: var(--brand-dark);
+      outline: none;
+    }
+
+    /* Main Page Container */
+    .page {
+      width: 100%;
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 18px 14px 64px;
+    }
+
+    section.card-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 18px 15px;
+      margin-bottom: 18px;
+      scroll-margin-top: 64px;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px 12px;
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+      border-bottom: 2px solid var(--surface-soft);
+    }
+
+    .section-kicker {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--brand-dark);
+      background: var(--brand-soft);
+      padding: 2px 8px;
+      border-radius: 6px;
+      margin-bottom: 6px;
+    }
+
+    .section-head h2 {
+      margin: 0;
+      font-size: 19px;
+      line-height: 1.32;
+      color: var(--ink);
+    }
+
+    .section-desc {
+      margin: 6px 0 0;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    h3 {
+      margin: 18px 0 10px;
+      font-size: 16px;
+      line-height: 1.38;
+      color: var(--ink);
+    }
+
+    p {
+      margin: 0 0 12px;
+      color: var(--ink-2);
+    }
+
+    ul, ol {
+      margin: 0 0 12px;
+      padding-left: 20px;
+      color: var(--ink-2);
+    }
+
+    li {
+      margin-bottom: 6px;
+    }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+      background: #F1F5F9;
+      color: #0F172A;
+      padding: 1px 5px;
+      border-radius: 5px;
+      border: 1px solid #E2E8F0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    /* Callout Boxes */
+    .callout {
+      border-radius: var(--radius-sm);
+      padding: 13px 14px;
+      margin: 14px 0;
+      border-left: 4px solid var(--brand);
+      background: #F0F9FF;
+      font-size: 14px;
+      color: var(--ink-2);
+    }
+
+    .callout-warn {
+      border-left-color: var(--warn);
+      background: #FFFBEB;
+      color: #78350F;
+    }
+
+    .callout-ok {
+      border-left-color: var(--ok);
+      background: #ECFDF5;
+      color: #065F46;
+    }
+
+    .callout strong {
+      color: inherit;
+    }
+
+    /* Responsive Tables */
+    .table-wrap {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      margin: 12px 0;
+      background: var(--surface);
+    }
+
+    .scroll-hint {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin: 0 0 6px;
+    }
+
+    table {
+      width: 100%;
+      min-width: 580px;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      text-align: left;
+    }
+
+    th, td {
+      padding: 10px 11px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      background: #F8FAFC;
+      color: var(--ink);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .row-highlight {
+      background: #F0F9FF;
+    }
+
+    /* Grids & Cards */
+    .grid-cards {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+      margin: 12px 0;
+    }
+
+    .mini-card {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .mini-card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .mini-card-title {
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--ink);
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .tag-danger { background: var(--danger-soft); color: #991B1B; }
+    .tag-warn { background: var(--warn-soft); color: #92400E; }
+    .tag-sky { background: var(--brand-soft); color: #075985; }
+    .tag-ok { background: var(--ok-soft); color: #065F46; }
+    .tag-violet { background: var(--violet-soft); color: #5B21B6; }
+
+    /* SVG Diagram Containers */
+    .diagram-card {
+      background: #FAFBFD;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      margin: 14px 0;
+      max-width: 100%;
+      min-width: 0;
+    }
+
+    .diagram-caption {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .diagram-caption span {
+      font-weight: 500;
+      color: var(--ink-muted);
+      font-size: 12px;
+    }
+
+    .svg-wrap {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      padding-bottom: 4px;
+    }
+
+    svg.diagram {
+      display: block;
+      width: 100%;
+      min-width: 560px;
+      height: auto;
+    }
+
+    /* Code Blocks */
+    .code-wrap {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      border-radius: var(--radius-sm);
+      background: #0B1220;
+      border: 1px solid #1E293B;
+      margin: 10px 0 12px;
+    }
+
+    .code-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      background: #111827;
+      border-bottom: 1px solid #1F2937;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: #94A3B8;
+    }
+
+    .code-wrap pre {
+      margin: 0;
+      padding: 13px 14px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.56;
+      color: #E2E8F0;
+      white-space: pre;
+    }
+
+    .code-wrap pre code {
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: inherit;
+      font-size: inherit;
+      overflow-wrap: normal;
+      word-break: normal;
+    }
+
+    .sql-block {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px;
+      margin-bottom: 14px;
+      background: var(--surface-soft);
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .sql-notes {
+      margin: 8px 0 0;
+      padding-left: 18px;
+      font-size: 13.8px;
+    }
+
+    /* Buttons & Interactive Controls */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink-2);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      min-height: 40px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn:hover,
+    .btn:focus-visible {
+      border-color: var(--brand);
+      color: var(--brand-dark);
+      background: #F0F9FF;
+      outline: none;
+    }
+
+    .btn.is-active {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #FFFFFF;
+    }
+
+    .btn-ghost {
+      border-radius: 8px;
+      font-size: 12.5px;
+      min-height: 36px;
+      padding: 5px 11px;
+    }
+
+    /* Accordions (<details>) */
+    details.acc {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      margin-bottom: 10px;
+      overflow: hidden;
+      max-width: 100%;
+      min-width: 0;
+    }
+
+    details.acc[open] {
+      border-color: #93C5FD;
+      box-shadow: 0 2px 8px rgba(2, 132, 199, 0.08);
+    }
+
+    details.acc > summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 13px 14px;
+      min-height: 48px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 14.5px;
+      line-height: 1.45;
+      color: var(--ink);
+      background: var(--surface-soft);
+      user-select: none;
+    }
+
+    details.acc > summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .acc-lead {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 8px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .acc-chevron {
+      flex: 0 0 auto;
+      width: 22px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 999px;
+      background: #E2E8F0;
+      color: var(--ink-2);
+      font-size: 12px;
+      font-weight: 700;
+      transition: transform 0.18s ease, background 0.15s ease;
+      margin-top: 2px;
+    }
+
+    details.acc[open] > summary .acc-chevron {
+      transform: rotate(180deg);
+      background: var(--brand);
+      color: #FFFFFF;
+    }
+
+    .acc-body {
+      padding: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 14px;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .qa-meta {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .qa-box {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #F8FAFC;
+      border: 1px solid var(--border);
+      font-size: 13.5px;
+    }
+
+    .qa-box-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--brand-dark);
+      margin-bottom: 4px;
+    }
+
+    /* Elevator Pitch Cards */
+    .pitch-panel {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-soft);
+      padding: 15px;
+      margin-bottom: 12px;
+    }
+
+    .pitch-panel h4 {
+      margin: 0 0 8px;
+      font-size: 15px;
+      color: var(--ink);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pitch-en {
+      font-family: var(--font-sans);
+      color: #1E293B;
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 13px;
+      margin-top: 8px;
+    }
+
+    .pitch-cn {
+      color: #1E293B;
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 13px;
+      margin-top: 8px;
+    }
+
+    .is-hidden {
+      display: none !important;
+    }
+
+    .count-pill {
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      font-weight: 600;
+      margin-left: auto;
+    }
+
+    /* Footer */
+    .footer {
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      padding: 18px 14px 36px;
+      border-top: 1px solid var(--border);
+      max-width: 1080px;
+      margin: 0 auto;
+    }
+
+    /* Desktop Breakpoints */
+    @media (min-width: 720px) {
+      body {
+        font-size: 15.5px;
+      }
+      .hero {
+        padding: 36px 24px 32px;
+      }
+      .hero h1 {
+        font-size: 30px;
+      }
+      .hero-stats {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+      .stat-val {
+        font-size: 17px;
+      }
+      .page {
+        padding: 24px 24px 72px;
+      }
+      section.card-section {
+        padding: 24px 26px;
+        margin-bottom: 22px;
+      }
+      .section-head h2 {
+        font-size: 22px;
+      }
+      .grid-cards.cols-2 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .grid-cards.cols-3 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .qa-meta {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      svg.diagram {
+        min-width: 0;
+        max-width: 100%;
+      }
+      .mobile-only-hint {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Permanent Simulated Data Disclosure Banner -->
+  <div class="sim-banner" role="note" aria-label="Simulated Data Disclosure">
+    <div class="sim-banner-inner">
+      <span class="sim-pill">SIMULATED DATA · seed=20261228</span>
+      <span>本系统全部工厂、产线、设备、工单、停机、良率及维修 SOP 均为本地确定性种子生成的 90 天模拟数据（2026-09-29 ~ 2026-12-27），仅用于制造数字化工程演示与面试复盘，绝不冒充真实企业业务。</span>
+    </div>
+  </div>
+
+  <!-- Hero -->
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="hero-eyebrow">
+        <span class="badge badge-sky">100% Offline Single-File HTML</span>
+        <span class="badge badge-emerald">Mobile-First 390px Zero-Overflow</span>
+        <span class="badge badge-amber">Target: Jabil · Accenture · ABB · Capgemini</span>
+      </div>
+      <h1>FactoryOps Copilot · 系统架构与面试深挖手册</h1>
+      <p class="hero-sub">
+        面向外企制造数字化、数据工程与 AI 应用岗的离线端到端项目复盘：<strong>星型数仓 SQL 分析建模</strong> × <strong>Power BI 风格零依赖交互看板</strong> × <strong>双引擎多工具排障 Agent 与纵深安全护栏</strong>。
+      </p>
+      <div class="hero-stats">
+        <div class="stat-chip">
+          <div class="stat-val">4 维 · 3 事实 · 3 视图</div>
+          <div class="stat-lbl">SQLite 星型数仓 · 6 索引</div>
+        </div>
+        <div class="stat-chip">
+          <div class="stat-val">90 天 · 1,620 班次</div>
+          <div class="stat-lbl">3 厂 · 9 产线 · 27 设备</div>
+        </div>
+        <div class="stat-chip">
+          <div class="stat-val">8 SQL · 8 SOP · 6 工具</div>
+          <div class="stat-lbl">[SQL#] + [SOP#] 双引用</div>
+        </div>
+        <div class="stat-chip">
+          <div class="stat-val">Zero CDN · mode=ro</div>
+          <div class="stat-lbl">纯原生 SVG · 只读沙箱</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Sticky Quick Navigation -->
+  <nav class="toc-bar" aria-label="章节快速导航">
+    <div class="toc-inner">
+      <a class="toc-link" href="#sec-portfolio">1. 定位与三项目矩阵</a>
+      <a class="toc-link" href="#sec-diagrams">2. 架构与星型 ER 图</a>
+      <a class="toc-link" href="#sec-modules">3. 模块代码地图</a>
+      <a class="toc-link" href="#sec-sql">4. 核心 SQL 与索引</a>
+      <a class="toc-link" href="#sec-tradeoffs">5. 关键工程取舍</a>
+      <a class="toc-link" href="#sec-pitch">6. 双语口述稿</a>
+      <a class="toc-link" href="#sec-qa">7. 面试追问 12 题</a>
+    </div>
+  </nav>
+
+  <main class="page">
+
+    <!-- ================================================================
+         SECTION 1: Portfolio Positioning Matrix & Simulated Disclosure
+         ================================================================ -->
+    <section id="sec-portfolio" class="card-section">
+      <div class="section-head">
+        <div>
+          <span class="section-kicker">Section 01 · Positioning &amp; Transparency</span>
+          <h2>模拟数据明示与三项目作品集拼图矩阵</h2>
+          <p class="section-desc">先立诚实口径，再说清本项目如何精准补齐既有作品集之外的三块核心岗位能力证据。</p>
+        </div>
+      </div>
+
+      <div class="callout callout-warn">
+        <strong>数据与开发透明度声明：</strong>
+        （1）全部 3 座工厂（<code>PLT-SZ</code> 苏州电子装配厂 / <code>PLT-WX</code> 无锡工业控制厂 / <code>PLT-CD</code> 成都电源模块厂）、9 条产线、27 台设备、90 天班次产出与 8 份维修 SOP 均由 <code>app/db/seed_data.py</code>（<code>SIMULATION_SEED = 20261228</code>）确定性生成，且数据库维度表 <code>dim_factory.is_simulated</code> 带 <code>CHECK (is_simulated = 1)</code> 硬约束。
+        （2）开发过程借助 AI 辅助编码加速实现，本人主导星型模型设计、OEE 数学守恒校验、安全护栏边界、测试验收与架构复盘。
+      </div>
+
+      <p class="scroll-hint">表格支持在手机端左右滑动查看完整对比 →</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>对比维度</th>
+              <th>study-rag</th>
+              <th>evalqa-harness</th>
+              <th>factoryops-copilot（本项目）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>核心定位</strong></td>
+              <td>非结构化中文知识库 Hybrid RAG 问答与评测</td>
+              <td>双语客服 QA 自动化回归、模拟数据清洗与 LLM 方案评测</td>
+              <td class="row-highlight"><strong>制造数字化 SQL 分析建模 + Power BI 看板 + 多工具排障 Agent</strong></td>
+            </tr>
+            <tr>
+              <td><strong>数据形态与建模</strong></td>
+              <td>Markdown/TXT 切分 + SQLite 文档表 + FAISS 512d 向量 + BM25</td>
+              <td>6 张业务表 + 5,200 条模拟脏数据清洗脱敏 + 500 条模拟双标 Kappa</td>
+              <td class="row-highlight"><strong>Kimball 星型模型（4 维 + 3 事实 + 3 视图）+ 6 复合索引 + FTS5 SOP 库</strong></td>
+            </tr>
+            <tr>
+              <td><strong>核心技术亮点</strong></td>
+              <td><code>bge-small-zh-v1.5</code> + BM25 1/rank 融合、40 题评测、句级引用</td>
+              <td>182 用例台账 / 204 Pytest、10 类受控缺陷回归、120 题 v1 vs v2 对比</td>
+              <td class="row-highlight"><strong>加权 OEE 守恒、7 日滚动均线/LAG、80/20 帕累托窗口、基线异常检测、双引擎 Agent</strong></td>
+            </tr>
+            <tr>
+              <td><strong>交互前端形态</strong></td>
+              <td>三栏文档问答与评测看板</td>
+              <td>客服测试页 + 单文件评测报告看板</td>
+              <td class="row-highlight"><strong>Power BI 风格切片器 + 4 纯原生 SVG 交互图交叉筛选 + 查看 SQL 抽屉 + Agent Trace</strong></td>
+            </tr>
+            <tr>
+              <td><strong>安全与护栏</strong></td>
+              <td>安全上传、参数化 SQL、离线降级</td>
+              <td>PII 脱敏、缓存键防串用、Prompt 约束</td>
+              <td class="row-highlight"><strong>多层只读 SQL 沙箱（<code>?mode=ro</code> + VM 超时）、无 inline 严格 CSP、CSV 防公式注入、域外/写库拒答</strong></td>
+            </tr>
+            <tr>
+              <td><strong>对口外企岗位</strong></td>
+              <td>AI 应用 / RAG 研发</td>
+              <td>QA 自动化 / AI 评测 / 数据质检</td>
+              <td class="row-highlight"><strong>制造数字化（Jabil / ABB）、数据工程与 BI 咨询（Accenture / Capgemini）</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>三个可复现的埋点运营异常（供看板交叉筛选与 Agent 联合排障）</h3>
+      <div class="grid-cards cols-3">
+        <div class="mini-card">
+          <div class="mini-card-head">
+            <span class="mini-card-title">异常 1 · L-SZ-02 OEE 骤降</span>
+            <span class="tag tag-danger">CRITICAL · 近14天</span>
+          </div>
+          <p>苏州 SMT-2号线十温区回流焊炉 <code>EQ-SZ02-RF1</code> 频发 <code>THERMAL_DRIFT</code> 温区漂移停机，引发 <code>SOLDER_VOID</code>（焊锡空洞）与 <code>COLD_SOLDER</code>（冷焊）激增，近 14 天 OEE 骤降至 <code>66.17%</code>（较基线 <code>-21.67pp</code>），命中 <code>SOP-01</code>。</p>
+        </div>
+        <div class="mini-card">
+          <div class="mini-card-head">
+            <span class="mini-card-title">异常 2 · L-WX-01 夜班断层</span>
+            <span class="tag tag-danger">CRITICAL · 近21天夜班</span>
+          </div>
+          <p>无锡工控主板-1号线夜班高速贴片机 <code>EQ-WX01-PN1</code> 频发 <code>FEEDER_JAM</code> 卡料短停与 <code>MISSING_COMPONENT</code> 抛料缺件，近 14 天白夜班 OEE 断层达 <code>+20.84pp</code>（热力图直观红绿分化），命中 <code>SOP-02</code> &amp; <code>SOP-06</code>。</p>
+        </div>
+        <div class="mini-card">
+          <div class="mini-card-head">
+            <span class="mini-card-title">异常 3 · L-CD-03 高 MTTR 报警</span>
+            <span class="tag tag-danger">CRITICAL · 近14–30天</span>
+          </div>
+          <p>成都电源装配-3号线六轴机械臂伺服装配单元 <code>EQ-CD03-RB1</code>（<code>ABB-Sim</code>）发生低频但单次 48~76 分钟的 <code>SERVO_ALARM</code> 长停机，拉高整线非计划停机 MTTR（近 14 天 <code>31.4m</code> / 近 30 天 <code>27.7m</code>），命中 <code>SOP-05</code>。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         SECTION 2: End-to-End Architecture & Star Schema ER Diagrams
+         ================================================================ -->
+    <section id="sec-diagrams" class="card-section">
+      <div class="section-head">
+        <div>
+          <span class="section-kicker">Section 02 · Architecture &amp; Data Modeling</span>
+          <h2>端到端架构数据流图 &amp; 星型数仓 ER 图</h2>
+          <p class="section-desc">全内嵌矢量 SVG，离线无外链，手机竖屏与桌面宽屏自适应清晰缩放。</p>
+        </div>
+      </div>
+
+      <!-- SVG 1: End-to-End Architecture & Dataflow -->
+      <p class="scroll-hint mobile-only-hint">架构图支持在手机端左右滑动查看高清细节 →</p>
+      <div class="diagram-card">
+        <div class="diagram-caption">
+          图 1 · FactoryOps Copilot 端到端分层架构与安全边界
+          <span>Browser UI → FastAPI Security Layer → Analytics / Sandbox / Dual-Engine Agent → SQLite R/O vs R/W</span>
+        </div>
+        <div class="svg-wrap">
+          <svg class="diagram" viewBox="0 0 740 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="svg1-title svg1-desc">
+            <title id="svg1-title">FactoryOps Copilot End-to-End Architecture and Dataflow Diagram</title>
+            <desc id="svg1-desc">Four-tier offline architecture: Zero-CDN Browser UI, HTTP Security Boundary, FastAPI API and Agent Orchestrator, and SQLite Read-Only versus Read-Write storage separation.</desc>
+            <defs>
+              <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284C7"/>
+              </marker>
+              <marker id="arr-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+              </marker>
+              <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
+              </marker>
+              <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+              </marker>
+            </defs>
+
+            <!-- Background frame -->
+            <rect x="4" y="4" width="732" height="612" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+
+            <!-- Tier 1: Zero-CDN Browser UI -->
+            <rect x="20" y="18" width="700" height="114" rx="12" fill="#F0F9FF" stroke="#7DD3FC" stroke-width="1.5"/>
+            <text x="34" y="39" font-size="13" font-weight="700" fill="#0369A1">1. 零依赖离线前端层 (app/static/ · Pure HTML5 + CSS + ES6 + Native SVG · Zero CDN)</text>
+
+            <rect x="34" y="50" width="214" height="68" rx="8" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.4"/>
+            <text x="46" y="70" font-size="13" font-weight="700" fill="#0F172A">Power BI 运营看板</text>
+            <text x="46" y="88" font-size="11.5" fill="#475569">全局切片器 + 4 原生 SVG 图</text>
+            <text x="46" y="105" font-size="11.5" fill="#475569">交叉筛选 / View SQL / CSV 导出</text>
+
+            <rect x="263" y="50" width="214" height="68" rx="8" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.4"/>
+            <text x="275" y="70" font-size="13" font-weight="700" fill="#0F172A">Agent 排障助手 UI</text>
+            <text x="275" y="88" font-size="11.5" fill="#475569">可视化 Tool Trace 执行轨迹</text>
+            <text x="275" y="105" font-size="11.5" fill="#475569">[SQL#N] + [SOP#N] 证据卡片</text>
+
+            <rect x="492" y="50" width="214" height="68" rx="8" fill="#FFFFFF" stroke="#059669" stroke-width="1.4"/>
+            <text x="504" y="70" font-size="13" font-weight="700" fill="#0F172A">只读 SQL 实验室</text>
+            <text x="504" y="88" font-size="11.5" fill="#475569">Schema 字段树 + 模板一键载入</text>
+            <text x="504" y="105" font-size="11.5" fill="#475569">EXPLAIN QUERY PLAN + 写拦截</text>
+
+            <!-- Tier 2: Security Middleware Bar -->
+            <rect x="20" y="150" width="700" height="44" rx="8" fill="#0F172A"/>
+            <text x="370" y="169" text-anchor="middle" font-size="12.5" font-weight="700" fill="#38BDF8">2. FastAPI 安全中间件边界 (app/main.py · 仅绑定 127.0.0.1:8010)</text>
+            <text x="370" y="186" text-anchor="middle" font-size="11" fill="#E2E8F0">Strict CSP (无 unsafe-inline) · X-Frame-Options: DENY · nosniff · X-Request-ID · 600 RPM 限流 · CSV 防公式注入</text>
+
+            <!-- Arrows Tier 1 -> Tier 2 -->
+            <line x1="141" y1="118" x2="141" y2="148" stroke="#0284C7" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+            <line x1="370" y1="118" x2="370" y2="148" stroke="#0284C7" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+            <line x1="599" y1="118" x2="599" y2="148" stroke="#0284C7" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+
+            <!-- Tier 3: Backend Core Services -->
+            <rect x="20" y="212" width="700" height="202" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+            <text x="34" y="233" font-size="13" font-weight="700" fill="#1E293B">3. API 路由与业务编排层 (app/api/ · app/db/ · app/agent/ · app/kb/)</text>
+
+            <!-- Box 3A: BI Routes + QueryCatalog -->
+            <rect x="34" y="246" width="214" height="152" rx="9" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.4"/>
+            <rect x="34" y="246" width="214" height="26" rx="9" fill="#E0F2FE"/>
+            <text x="141" y="264" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0369A1">BI 分析路由 (routes_bi.py)</text>
+            <text x="45" y="290" font-size="11.5" font-weight="700" fill="#0F172A">QueryCatalog (query_catalog.py)</text>
+            <text x="45" y="308" font-size="11" fill="#475569">• 白名单 ID 加载 app/sql/*.sql</text>
+            <text x="45" y="325" font-size="11" fill="#475569">• 全参数化绑定防 SQL 注入</text>
+            <text x="45" y="342" font-size="11" fill="#475569">• 8 命名查询: OEE / MA7 / 帕累托</text>
+            <text x="45" y="359" font-size="11" fill="#475569">• 热力图 / 异常检测 / 下钻明细</text>
+            <text x="45" y="382" font-size="11" font-weight="700" fill="#0284C7">→ 返回结果 + SQL 源码 + 计划</text>
+
+            <!-- Box 3B: Dual-Engine Agent Orchestrator -->
+            <rect x="263" y="246" width="214" height="152" rx="9" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.4"/>
+            <rect x="263" y="246" width="214" height="26" rx="9" fill="#EDE9FE"/>
+            <text x="370" y="264" text-anchor="middle" font-size="12.5" font-weight="700" fill="#5B21B6">Agent 编排 (orchestrator.py)</text>
+            <text x="274" y="290" font-size="11.5" font-weight="700" fill="#DC2626">前置护栏: 拒答写库 &amp; 域外闲聊</text>
+            <text x="274" y="308" font-size="11" fill="#475569">• 默认: planner_offline (ReAct)</text>
+            <text x="274" y="325" font-size="11" fill="#475569">• 可选: planner_llm (OpenAI FC)</text>
+            <text x="274" y="342" font-size="11" fill="#475569">• 超时/无 Key 自动降级离线模式</text>
+            <text x="274" y="359" font-size="11" fill="#475569">• 共用 ToolRegistry 6 标准工具</text>
+            <text x="274" y="382" font-size="11" font-weight="700" fill="#6D28D9">→ SQL 结论驱动 SOP 检索 + 审计</text>
+
+            <!-- Box 3C: Safe SQL Sandbox -->
+            <rect x="492" y="246" width="214" height="152" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.4"/>
+            <rect x="492" y="246" width="214" height="26" rx="9" fill="#D1FAE5"/>
+            <text x="599" y="264" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065F46">SQL 沙箱 (sql_guard.py)</text>
+            <text x="503" y="290" font-size="11.5" font-weight="700" fill="#0F172A">SafeSqlRunner 纵深护栏</text>
+            <text x="503" y="308" font-size="11" fill="#475569">1. 剥离注释 + 禁多语句分号</text>
+            <text x="503" y="325" font-size="11" fill="#475569">2. 仅允许 SELECT / WITH 开头</text>
+            <text x="503" y="342" font-size="11" fill="#475569">3. 禁写词 / 系统表 / 审计表</text>
+            <text x="503" y="359" font-size="11" fill="#475569">4. 外层包裹 LIMIT 200 封顶</text>
+            <text x="503" y="382" font-size="11" font-weight="700" fill="#059669">→ VM 200k 步数超时中断</text>
+
+            <!-- Arrows Tier 2 -> Tier 3 -->
+            <line x1="141" y1="194" x2="141" y2="244" stroke="#0284C7" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+            <line x1="370" y1="194" x2="370" y2="244" stroke="#0284C7" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+            <line x1="599" y1="194" x2="599" y2="244" stroke="#0284C7" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+
+            <!-- Horizontal link Agent -> QueryCatalog & SafeSqlRunner -->
+            <line x1="263" y1="334" x2="250" y2="334" stroke="#475569" stroke-width="1.4" marker-end="url(#arr-slate)"/>
+            <line x1="477" y1="334" x2="490" y2="334" stroke="#475569" stroke-width="1.4" marker-end="url(#arr-slate)"/>
+
+            <!-- Tier 4: SQLite Storage Separation -->
+            <rect x="20" y="446" width="700" height="162" rx="12" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.5"/>
+            <text x="34" y="466" font-size="12.5" font-weight="700" fill="#92400E">4. SQLite 读写分离存储层 (connection.py)</text>
+
+            <!-- Read-Only Zone -->
+            <rect x="34" y="478" width="444" height="118" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.6"/>
+            <rect x="34" y="478" width="444" height="25" rx="9" fill="#ECFDF5"/>
+            <text x="256" y="495" text-anchor="middle" font-size="12" font-weight="700" fill="#065F46">严格只读通道: get_ro_connection (?mode=ro + PRAGMA query_only=ON)</text>
+
+            <rect x="46" y="512" width="206" height="72" rx="7" fill="#F8FAFC" stroke="#CBD5E1"/>
+            <text x="56" y="530" font-size="12" font-weight="700" fill="#0F172A">星型数仓 + 只读宽表视图</text>
+            <text x="56" y="548" font-size="11" fill="#475569">dim_factory / line / equip / product</text>
+            <text x="56" y="564" font-size="11" fill="#475569">fact_runs / downtime / defects</text>
+            <text x="56" y="578" font-size="10.5" fill="#0369A1">v_daily_line_oee · v_downtime · v_quality</text>
+
+            <rect x="262" y="512" width="204" height="72" rx="7" fill="#F8FAFC" stroke="#CBD5E1"/>
+            <text x="272" y="530" font-size="12" font-weight="700" fill="#0F172A">SOP FTS5 全文知识库</text>
+            <text x="272" y="548" font-size="11" fill="#475569">sop_sections + sop_sections_fts</text>
+            <text x="272" y="564" font-size="11" fill="#475569">8 份工艺/维修 SOP (SOP-01..08)</text>
+            <text x="272" y="578" font-size="10.5" fill="#059669">纯标准库 CJK 2-gram + EN BM25</text>
+
+            <!-- Read-Write Zone -->
+            <rect x="492" y="478" width="214" height="118" rx="9" fill="#FFFFFF" stroke="#D97706" stroke-width="1.6"/>
+            <rect x="492" y="478" width="214" height="25" rx="9" fill="#FEF3C7"/>
+            <text x="599" y="495" text-anchor="middle" font-size="12" font-weight="700" fill="#92400E">受控读写通道 (WAL + FK)</text>
+            <text x="504" y="523" font-size="11.5" font-weight="700" fill="#0F172A">仅限初始化与审计落库:</text>
+            <text x="504" y="542" font-size="11" fill="#475569">• seed_data.py 建库灌数</text>
+            <text x="504" y="559" font-size="11" fill="#475569">• sop_index.py 幂等建索引</text>
+            <text x="504" y="576" font-size="11" fill="#475569">• agent_runs &amp; agent_tool_calls</text>
+
+            <!-- Arrows Tier 3 -> Tier 4 (clean RO bus + separate RW audit channel, zero text collision) -->
+            <path d="M 141 398 L 141 424 L 599 424 L 599 398" fill="none" stroke="#059669" stroke-width="1.8"/>
+            <line x1="340" y1="398" x2="340" y2="476" stroke="#059669" stroke-width="2" marker-end="url(#arr-green)"/>
+            <rect x="352" y="451" width="124" height="19" rx="9" fill="#ECFDF5" stroke="#059669" stroke-width="1"/>
+            <text x="414" y="464" text-anchor="middle" font-size="10" font-weight="700" fill="#065F46">全部查询走只读口</text>
+            <path d="M 412 398 L 412 435 L 599 435 L 599 476" fill="none" stroke="#D97706" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arr-amber)"/>
+            <rect x="610" y="451" width="96" height="19" rx="9" fill="#FEF3C7" stroke="#D97706" stroke-width="1"/>
+            <text x="658" y="464" text-anchor="middle" font-size="10" font-weight="700" fill="#92400E">审计落库 (RW)</text>
+          </svg>
+        </div>
+      </div>
+
+      <!-- SVG 2: Manufacturing Star Schema ER Diagram -->
+      <p class="scroll-hint mobile-only-hint">星型 ER 图支持在手机端左右滑动查看高清字段与索引 →</p>
+      <div class="diagram-card">
+        <div class="diagram-caption">
+          图 2 · 制造数字化星型数仓 ER 图 (app/db/schema.sql)
+          <span>4 Dimension Tables · 3 Fact Tables · 3 Read-Only Views · FTS5 KB &amp; Audit Tables</span>
+        </div>
+        <div class="svg-wrap">
+          <svg class="diagram" viewBox="0 0 740 660" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="svg2-title svg2-desc">
+            <title id="svg2-title">Manufacturing Star Schema Entity-Relationship Diagram</title>
+            <desc id="svg2-desc">Kimball star schema with dim_factory, dim_line, dim_equipment, dim_product connected to fact_production_runs, fact_downtime_events, and fact_quality_defects, plus analytical views and audit tables.</desc>
+
+            <rect x="4" y="4" width="732" height="652" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+
+            <!-- Row 1: Top Dimension Tables (dim_factory -> dim_line -> dim_equipment, plus dim_product) -->
+            <!-- dim_factory -->
+            <rect x="20" y="20" width="166" height="128" rx="9" fill="#F0F9FF" stroke="#0284C7" stroke-width="1.5"/>
+            <rect x="20" y="20" width="166" height="28" rx="9" fill="#0284C7"/>
+            <text x="103" y="39" text-anchor="middle" font-size="12.5" font-weight="700" fill="#FFFFFF">dim_factory (3)</text>
+            <text x="30" y="66" font-size="11.5" font-weight="700" fill="#0F172A">PK factory_id</text>
+            <text x="30" y="83" font-size="11" fill="#334155">factory_name, city</text>
+            <text x="30" y="99" font-size="11" fill="#334155">region, plant_type</text>
+            <text x="30" y="115" font-size="11" fill="#334155">target_oee (0~1]</text>
+            <text x="30" y="133" font-size="11" font-weight="700" fill="#B45309">is_simulated = 1</text>
+
+            <!-- dim_line -->
+            <rect x="210" y="20" width="166" height="128" rx="9" fill="#F0F9FF" stroke="#0284C7" stroke-width="1.5"/>
+            <rect x="210" y="20" width="166" height="28" rx="9" fill="#0284C7"/>
+            <text x="293" y="39" text-anchor="middle" font-size="12.5" font-weight="700" fill="#FFFFFF">dim_line (9)</text>
+            <text x="220" y="66" font-size="11.5" font-weight="700" fill="#0F172A">PK line_id</text>
+            <text x="220" y="83" font-size="11" font-weight="700" fill="#0369A1">FK factory_id</text>
+            <text x="220" y="99" font-size="11" fill="#334155">line_name, process_type</text>
+            <text x="220" y="115" font-size="11" fill="#334155">design_cycle_sec</text>
+            <text x="220" y="133" font-size="11" fill="#334155">target_oee, target_fpy</text>
+
+            <!-- dim_equipment -->
+            <rect x="400" y="20" width="166" height="128" rx="9" fill="#F0F9FF" stroke="#0284C7" stroke-width="1.5"/>
+            <rect x="400" y="20" width="166" height="28" rx="9" fill="#0284C7"/>
+            <text x="483" y="39" text-anchor="middle" font-size="12.5" font-weight="700" fill="#FFFFFF">dim_equipment (27)</text>
+            <text x="410" y="66" font-size="11.5" font-weight="700" fill="#0F172A">PK equipment_id</text>
+            <text x="410" y="83" font-size="11" font-weight="700" fill="#0369A1">FK line_id</text>
+            <text x="410" y="99" font-size="11" fill="#334155">equipment_name, type</text>
+            <text x="410" y="115" font-size="11" fill="#334155">vendor, install_year</text>
+            <text x="410" y="133" font-size="11" fill="#334155">criticality (H/M/L)</text>
+
+            <!-- dim_product -->
+            <rect x="584" y="20" width="136" height="128" rx="9" fill="#F0F9FF" stroke="#0284C7" stroke-width="1.5"/>
+            <rect x="584" y="20" width="136" height="28" rx="9" fill="#0284C7"/>
+            <text x="652" y="39" text-anchor="middle" font-size="12.5" font-weight="700" fill="#FFFFFF">dim_product (6)</text>
+            <text x="594" y="66" font-size="11.5" font-weight="700" fill="#0F172A">PK product_id</text>
+            <text x="594" y="83" font-size="11" fill="#334155">product_name</text>
+            <text x="594" y="99" font-size="11" fill="#334155">product_family</text>
+            <text x="594" y="115" font-size="11" fill="#334155">unit_std_cost</text>
+            <text x="594" y="133" font-size="11" fill="#334155">ideal_cycle_sec</text>
+
+            <!-- Dimension Hierarchy Connectors -->
+            <line x1="186" y1="84" x2="210" y2="84" stroke="#0284C7" stroke-width="1.8"/>
+            <text x="198" y="78" text-anchor="middle" font-size="10" font-weight="700" fill="#0369A1">1:N</text>
+            <line x1="376" y1="84" x2="400" y2="84" stroke="#0284C7" stroke-width="1.8"/>
+            <text x="388" y="78" text-anchor="middle" font-size="10" font-weight="700" fill="#0369A1">1:N</text>
+
+            <!-- Row 2: 3 Fact Tables -->
+            <!-- fact_production_runs -->
+            <rect x="20" y="218" width="222" height="210" rx="9" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8"/>
+            <rect x="20" y="218" width="222" height="28" rx="9" fill="#D97706"/>
+            <text x="131" y="237" text-anchor="middle" font-size="12.5" font-weight="700" fill="#FFFFFF">fact_production_runs (1,620)</text>
+            <text x="31" y="264" font-size="11.5" font-weight="700" fill="#0F172A">PK run_id (班次粒度)</text>
+            <text x="31" y="281" font-size="11" font-weight="700" fill="#92400E">FK line_id · FK product_id</text>
+            <text x="31" y="298" font-size="11" fill="#334155">run_date, shift_code (DAY/NIGHT)</text>
+            <text x="31" y="315" font-size="11" fill="#334155">planned_minutes (480.0)</text>
+            <text x="31" y="332" font-size="11" fill="#334155">downtime_minutes, operating_minutes</text>
+            <text x="31" y="349" font-size="11" fill="#334155">ideal_cycle_sec, changeover_minutes</text>
+            <text x="31" y="366" font-size="11" fill="#334155">total_units, good_units</text>
+            <text x="31" y="383" font-size="11" fill="#334155">scrap_units, rework_units</text>
+            <text x="31" y="407" font-size="10.5" font-weight="700" fill="#065F46">IDX: (run_date, line_id, shift_code)</text>
+            <text x="31" y="421" font-size="10.5" font-weight="700" fill="#065F46">IDX: (line_id, run_date)</text>
+
+            <!-- fact_downtime_events -->
+            <rect x="259" y="218" width="222" height="210" rx="9" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.8"/>
+            <rect x="259" y="218" width="222" height="28" rx="9" fill="#DC2626"/>
+            <text x="370" y="237" text-anchor="middle" font-size="12.5" font-weight="700" fill="#FFFFFF">fact_downtime_events (3,002)</text>
+            <text x="270" y="264" font-size="11.5" font-weight="700" fill="#0F172A">PK event_id (工单事件粒度)</text>
+            <text x="270" y="281" font-size="11" font-weight="700" fill="#991B1B">FK run_id · line_id · equipment_id</text>
+            <text x="270" y="298" font-size="11" fill="#334155">event_date, shift_code</text>
+            <text x="270" y="315" font-size="11" fill="#334155">downtime_category</text>
+            <text x="270" y="332" font-size="11" fill="#334155">reason_code, reason_label</text>
+            <text x="270" y="349" font-size="11" fill="#334155">is_planned (0=非计划 / 1=计划)</text>
+            <text x="270" y="366" font-size="11" fill="#334155">duration_minutes, work_order_no</text>
+            <text x="270" y="407" font-size="10.5" font-weight="700" fill="#065F46">IDX: (event_date, line_id, reason_code)</text>
+            <text x="270" y="421" font-size="10.5" font-weight="700" fill="#065F46">IDX: (equipment_id, event_date)</text>
+
+            <!-- fact_quality_defects -->
+            <rect x="498" y="218" width="222" height="210" rx="9" fill="#F5F3FF" stroke="#6D28D9" stroke-width="1.8"/>
+            <rect x="498" y="218" width="222" height="28" rx="9" fill="#6D28D9"/>
+            <text x="609" y="237" text-anchor="middle" font-size="12.5" font-weight="700" fill="#FFFFFF">fact_quality_defects (4,860)</text>
+            <text x="509" y="264" font-size="11.5" font-weight="700" fill="#0F172A">PK defect_id (缺陷分类粒度)</text>
+            <text x="509" y="281" font-size="11" font-weight="700" fill="#5B21B6">FK run_id · line · equip · product</text>
+            <text x="509" y="298" font-size="11" fill="#334155">defect_date, shift_code</text>
+            <text x="509" y="315" font-size="11" fill="#334155">defect_code, defect_label</text>
+            <text x="509" y="332" font-size="11" fill="#334155">defect_qty (与班次总不良守恒)</text>
+            <text x="509" y="349" font-size="11" fill="#334155">scrap_cost (报废成本)</text>
+            <text x="509" y="366" font-size="11" fill="#334155">detection_station (SPI/AOI/FCT)</text>
+            <text x="509" y="407" font-size="10.5" font-weight="700" fill="#065F46">IDX: (defect_date, line_id, defect_code)</text>
+
+            <!-- Connectors: Dimensions -> Facts -->
+            <!-- dim_line -> fact_production_runs, fact_downtime_events, fact_quality_defects -->
+            <path d="M 272 148 L 272 174 L 131 174 L 131 218" fill="none" stroke="#0284C7" stroke-width="1.5"/>
+            <path d="M 293 148 L 293 218" fill="none" stroke="#0284C7" stroke-width="1.5"/>
+            <path d="M 314 148 L 314 174 L 542 174 L 542 218" fill="none" stroke="#0284C7" stroke-width="1.5"/>
+
+            <!-- dim_equipment -> downtime & quality -->
+            <path d="M 465 148 L 465 190 L 420 190 L 420 218" fill="none" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4,2"/>
+            <path d="M 505 148 L 505 190 L 580 190 L 580 218" fill="none" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4,2"/>
+
+            <!-- dim_product -> runs & quality -->
+            <path d="M 652 148 L 652 218" fill="none" stroke="#059669" stroke-width="1.5"/>
+            <path d="M 624 148 L 624 202 L 190 202 L 190 218" fill="none" stroke="#059669" stroke-width="1.4" stroke-dasharray="4,2"/>
+
+            <!-- Fact-to-Fact run_id relationship indicators -->
+            <line x1="242" y1="276" x2="259" y2="276" stroke="#D97706" stroke-width="1.8"/>
+            <rect x="239" y="258" width="23" height="14" rx="4" fill="#FFFFFF"/>
+            <text x="250.5" y="268.5" text-anchor="middle" font-size="9" font-weight="700" fill="#B45309">1:N</text>
+            <path d="M 131 428 L 131 450 L 609 450 L 609 428" fill="none" stroke="#D97706" stroke-width="1.5" stroke-dasharray="5,3"/>
+            <rect x="234" y="439" width="272" height="20" rx="10" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1"/>
+            <text x="370" y="453" text-anchor="middle" font-size="10.5" font-weight="700" fill="#92400E">run_id 关联 (1:N): 班次产出 ↔ 质量缺陷精确守恒</text>
+
+            <!-- Row 3: Views + KB + Audit Tables -->
+            <!-- Analytical Views -->
+            <rect x="20" y="472" width="222" height="164" rx="9" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+            <rect x="20" y="472" width="222" height="27" rx="9" fill="#059669"/>
+            <text x="131" y="490" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">3 个只读分析宽表视图</text>
+            <text x="31" y="518" font-size="11.5" font-weight="700" fill="#065F46">• v_daily_line_oee</text>
+            <text x="41" y="534" font-size="10.5" fill="#334155">关联工厂/产线/产品与 A/P/Q/OEE</text>
+            <text x="31" y="556" font-size="11.5" font-weight="700" fill="#065F46">• v_downtime_detail</text>
+            <text x="41" y="572" font-size="10.5" fill="#334155">关联设备/厂商/产线与停机工单</text>
+            <text x="31" y="594" font-size="11.5" font-weight="700" fill="#065F46">• v_quality_detail</text>
+            <text x="41" y="610" font-size="10.5" fill="#334155">关联设备/产品/检出工站与成本</text>
+            <text x="31" y="628" font-size="10.5" fill="#047857">✓ 均在 SQL 沙箱白名单内可查</text>
+
+            <!-- SOP KB Tables -->
+            <rect x="259" y="472" width="222" height="164" rx="9" fill="#F8FAFC" stroke="#475569" stroke-width="1.5"/>
+            <rect x="259" y="472" width="222" height="27" rx="9" fill="#334155"/>
+            <text x="370" y="490" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">SOP 知识库 (8 文档 · 29 章节)</text>
+            <text x="270" y="518" font-size="11.5" font-weight="700" fill="#0F172A">sop_sections</text>
+            <text x="270" y="535" font-size="10.5" fill="#475569">PK section_id, doc_id, doc_title</text>
+            <text x="270" y="551" font-size="10.5" fill="#475569">section_title, category, tags, content</text>
+            <text x="270" y="575" font-size="11.5" font-weight="700" fill="#0F172A">sop_sections_fts (FTS5 虚拟表)</text>
+            <text x="270" y="592" font-size="10.5" fill="#475569">search_tokens (CJK 2-gram + EN)</text>
+            <text x="270" y="608" font-size="10.5" fill="#475569">支持 bm25() 排序与章节级引用</text>
+            <text x="270" y="628" font-size="10.5" font-weight="700" fill="#DC2626">✕ 禁止 SQL 沙箱直接读取</text>
+
+            <!-- Agent Audit Tables -->
+            <rect x="498" y="472" width="222" height="164" rx="9" fill="#F8FAFC" stroke="#475569" stroke-width="1.5"/>
+            <rect x="498" y="472" width="222" height="27" rx="9" fill="#334155"/>
+            <text x="609" y="490" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">Agent 审计表 (仅内部落库)</text>
+            <text x="509" y="518" font-size="11.5" font-weight="700" fill="#0F172A">agent_runs (1)</text>
+            <text x="509" y="535" font-size="10.5" fill="#475569">PK trace_id, question, engine_mode</text>
+            <text x="509" y="551" font-size="10.5" fill="#475569">status, total_latency_ms, citations</text>
+            <text x="509" y="575" font-size="11.5" font-weight="700" fill="#0F172A">agent_tool_calls (N · CASCADE)</text>
+            <text x="509" y="592" font-size="10.5" fill="#475569">FK trace_id, step_no, tool_name</text>
+            <text x="509" y="608" font-size="10.5" fill="#475569">sql_id, row_count, latency_ms, ok</text>
+            <text x="509" y="628" font-size="10.5" font-weight="700" fill="#DC2626">✕ 禁止 SQL 沙箱直接读取</text>
+          </svg>
+        </div>
+      </div>
+
+      <div class="callout callout-ok">
+        <strong>SEMI E10 / ISO 22400 加权 OEE 数学守恒验证：</strong>
+        在任意工厂、产线、班次、产品与时间切片下，分子分母均先做可加聚合（<code>SUM</code>），再做比率运算：
+        <code>Availability = SUM(operating_minutes) / SUM(planned_minutes)</code>，
+        <code>Performance = SUM(ideal_cycle_sec * total_units / 60.0) / SUM(operating_minutes)</code>，
+        <code>Quality = SUM(good_units) / SUM(total_units)</code>，
+        三者相乘约分后恒等于 <code>OEE = SUM(ideal_cycle_sec * good_units / 60.0) / SUM(planned_minutes)</code>（浮点舍入误差 <code>&lt; 0.002</code>）。
+      </div>
+    </section>
+
+    <!-- ================================================================
+         SECTION 3: Interactive Module & Code Map
+         ================================================================ -->
+    <section id="sec-modules" class="card-section">
+      <div class="section-head">
+        <div>
+          <span class="section-kicker">Section 03 · Codebase Navigation</span>
+          <h2>可折叠模块与代码地图（精确到文件与核心接口）</h2>
+          <p class="section-desc">按职责边界拆分为 7 大模块，无黑魔法元编程，每条路径均与仓库真实文件一一对应。</p>
+        </div>
+        <button type="button" class="btn btn-ghost" id="toggle-all-modules">展开全部模块</button>
+      </div>
+
+      <details class="acc module-acc" open>
+        <summary>
+          <span class="acc-lead"><span class="tag tag-sky">Layer 1</span> <code>app/config.py</code> &amp; <code>app/db/</code> — 数仓建模、连接隔离与 SQL 护栏</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <ul>
+            <li><code>app/config.py</code>：不可变 <code>Settings</code> 数据类与 <code>load_settings()</code>；从 <code>.env</code> 读取配置，强制将 <code>0.0.0.0</code> 收敛为 <code>127.0.0.1</code>，并维护全站统一 <code>data_disclaimer</code>。</li>
+            <li><code>app/db/schema.sql</code>：完整 DDL——4 张维度表、3 张事实表、3 个只读分析视图、FTS5 知识库表、Agent 审计表及 6 个分析复合索引。</li>
+            <li><code>app/db/connection.py</code>：严格读写分离——<code>get_ro_connection()</code> 使用 POSIX URI <code>?mode=ro</code> + <code>PRAGMA query_only = ON</code> + <code>set_progress_handler()</code> VM 步数超时中断；<code>get_rw_connection()</code> 开启 <code>foreign_keys</code> 与 <code>WAL</code> 仅用于建库、建索引与审计落库。</li>
+            <li><code>app/db/seed_data.py</code>：确定性 <code>generate_seed_database()</code>（<code>SIMULATION_SEED = 20261228</code>）生成 90 天 <code>1,620</code> 班次、<code>3,002</code> 条停机事件、<code>4,860</code> 条质量缺陷与 3 个可复现埋点异常，保证缺陷总数与班次 <code>total_units - good_units</code> 精确守恒；<code>ensure_database_ready()</code> 实现幂等冷启动。</li>
+            <li><code>app/db/query_catalog.py</code>：<code>QueryCatalog</code> 白名单管理 8 份 <code>app/sql/*.sql</code>（防路径遍历），提供 <code>list_queries()</code>、<code>get_sql()</code>、<code>run_named_query()</code>（自动推导 <code>prev_start</code>/<code>prev_end</code> 与 <code>recent_start</code> 并附 <code>EXPLAIN QUERY PLAN</code>）、<code>get_date_bounds()</code> 与 <code>get_filter_options()</code>。</li>
+            <li><code>app/db/sql_guard.py</code>：<code>SafeSqlRunner</code> 实现多层只读沙箱校验（剥离注释、禁止多语句、仅允许 <code>SELECT</code>/<code>WITH</code>、阻断写/DDL/管理关键词及系统/审计表、强制 <code>LIMIT</code> 封顶），非法抛出 <code>SqlGuardError</code>。</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="acc module-acc">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-ok">Layer 2</span> <code>app/sql/*.sql</code> — 8 个独立命名 SQL 分析查询库</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <ul>
+            <li><code>kpi_overview.sql</code>：当期/上期单扫描分桶、多事实聚合、加权 OEE/A/P/Q、MTBF 与 MTTR。</li>
+            <li><code>oee_daily_trend.sql</code>：每日加权 OEE + 7 日滚动均线 <code>AVG() OVER (ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)</code> + <code>LAG(1)</code> / <code>LAG(7)</code>。</li>
+            <li><code>line_ranking.sql</code>：<code>DENSE_RANK()</code> 全局排名 + <code>RANK() OVER (PARTITION BY factory_id)</code> + 厂内均值对比 + 条件聚合白夜班 OEE 差值。</li>
+            <li><code>downtime_pareto.sql</code>：<code>ROW_NUMBER()</code> 排序与各原因首要故障设备识别 + <code>SUM() OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)</code> 80/20 累计占比。</li>
+            <li><code>shift_defect_heatmap.sql</code>：产线 × 班次 OEE 与不良率矩阵 + <code>SUM() OVER (PARTITION BY line_id)</code> 班次缺陷占比 + 各班次 Top 缺陷。</li>
+            <li><code>anomaly_detection.sql</code>：多 CTE 历史基线 vs 近期窗口对比，自动识别 <code>OEE_SUDDEN_DROP</code> / <code>NIGHT_SHIFT_GAP</code> / <code>HIGH_MTTR_BREAKDOWN</code> 并按 <code>RANK()</code> 排序。</li>
+            <li><code>quality_defects_breakdown.sql</code>：缺陷数量、报废成本、检出工站（SPI/AOI/FCT）累计占比及首要关联设备。</li>
+            <li><code>drilldown_events.sql</code>：5 表 JOIN 停机工单明细，支持全切片器 + 帕累托原因交叉筛选与分页上限。</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="acc module-acc">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-violet">Layer 3</span> <code>app/kb/</code> — 8 份模拟 SOP 文档与纯标准库中英 FTS5 检索引擎</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <ul>
+            <li><code>app/kb/docs/SOP-01..08.md</code>：覆盖回流焊温区漂移、贴片机供料器卡料、AOI 误报标定、锡膏印刷桥连、机械臂伺服报警、白夜班交接治理、KPI 口径标准、SMED 快速换线。</li>
+            <li><code>app/kb/sop_index.py</code>：零外部 NLP 依赖——通过 <code>tokenize_bilingual()</code> 将连续中文切分 2-gram（如“回流焊温区”→“回流 流焊 焊温 温区”）叠加英文/工单/代码词元写入 <code>sop_sections_fts.search_tokens</code>（共索引 <code>29</code> 个实质章节）；提供 <code>index_sop_documents()</code>、<code>search_sop()</code>、<code>list_sops()</code>。</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="acc module-acc">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-violet">Layer 4</span> <code>app/agent/</code> — 双引擎多工具排障编排器与审计落库</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <ul>
+            <li><code>app/agent/tools.py</code>：<code>ToolRegistry</code> 封装 6 个标准化工具（OpenAI-compatible JSON Schema）：<code>query_kpi_summary</code>、<code>detect_line_anomalies</code>、<code>analyze_downtime_pareto</code>、<code>analyze_quality_defects</code>、<code>search_sop_kb</code>、<code>run_safe_readonly_sql</code>。</li>
+            <li><code>app/agent/planner_offline.py</code>：<code>OfflineReactPlanner</code> 默认零 API 密钥确定性多步 ReAct 规划器——先解析实体/时间窗/意图，再按工具输出动态串联下一步查询（如由 <code>detect_line_anomalies</code> 与 <code>analyze_downtime_pareto</code> 检出的 Top 原因动态构造 <code>search_sop_kb</code> 关键词），绝非硬编码死答案。</li>
+            <li><code>app/agent/planner_llm.py</code>：<code>LlmFunctionCallingPlanner</code> 可选 OpenAI-compatible <code>/chat/completions</code> 多轮 <code>tool_calls</code> 循环（最多 5 轮），共用同一套 <code>ToolRegistry</code>；遇到超时、网络异常或配置缺失时抛 <code>LlmPlannerError</code> 并由编排器自动降级回 <code>offline_react</code> 标记 <code>fallback_reason</code>。</li>
+            <li><code>app/agent/orchestrator.py</code>：<code>AgentOrchestrator</code> 执行前置安全/域外拒答护栏、路由双引擎、统一编排 <code>[SQL#N]</code> 与 <code>[SOP#N]</code> 证据编号，并将每次执行完整写入 <code>agent_runs</code> 与 <code>agent_tool_calls</code>（提供 <code>get_history()</code> 回溯）。</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="acc module-acc">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-sky">Layer 5</span> <code>app/api/</code>, <code>app/main.py</code> &amp; <code>run.py</code> — FastAPI 分层接口与安全中间件</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <ul>
+            <li><code>app/api/schemas.py</code>：Pydantic 请求与响应校验模型（SQL 沙箱执行、Agent 提问上下文、错误结构）。</li>
+            <li><code>app/api/routes_bi.py</code>：12 个看板端点（<code>/api/bi/filters</code>、<code>overview</code>、<code>trend</code>、<code>lines</code>、<code>pareto</code>、<code>heatmap</code>、<code>anomalies</code>、<code>defects</code>、<code>drilldown</code>、<code>export.csv</code>、<code>sql-catalog</code> 及 <code>/{query_id}</code>），CSV 导出内置 <code>sanitize_csv_cell()</code> 针对 <code>= + - @ \t \r</code> 做公式注入前缀中和。</li>
+            <li><code>app/api/routes_sql.py</code>：<code>GET /api/sql/schema</code> 与 <code>POST /api/sql/execute</code> 只读 SQL 沙箱端点。</li>
+            <li><code>app/api/routes_agent.py</code>：<code>POST /api/agent/ask</code>、<code>GET /api/agent/tools</code>、<code>/history</code>、<code>/sops</code>。</li>
+            <li><code>app/main.py</code> &amp; <code>run.py</code>：<code>create_app()</code> 工厂 + FastAPI <code>lifespan</code> 自动初始化数据库与 SOP 索引，注入严格 CSP（无 <code>unsafe-inline</code>）、<code>X-Frame-Options: DENY</code>、<code>nosniff</code>、<code>Cache-Control: no-store</code>、<code>X-Request-ID</code>、<code>SlidingWindowRateLimiter</code>（600 req/min）与 <code># TODO(security)</code> 生产改造边界说明；<code>run.py</code> 一键启动本地 <code>127.0.0.1:8010</code>。</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="acc module-acc">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-ok">Layer 6</span> <code>app/static/</code> — 零构建/零 CDN 原生 Power BI 前端与 SVG 图表库</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <ul>
+            <li><code>app/static/index.html</code>：语义化三视图骨架（Power BI 运营看板 / AI 排障助手 / 只读 SQL 实验室）、顶部模拟数据常驻横幅、SQL 源码抽屉容器；零内联脚本与零内联事件属性。</li>
+            <li><code>app/static/styles.css</code>：外企制造数字化专业配色（<code>#F3F5F8</code> 画布 + <code>#0F172A</code> 顶栏 + 工业蓝/琥珀/警报红/达标绿），响应式布局与平滑抽屉交互。</li>
+            <li><code>app/static/charts.js</code>：纯原生 <code>document.createElementNS('http://www.w3.org/2000/svg', ...)</code> 实现 4 个交互图渲染函数（<code>renderOeeTrendChart</code>、<code>renderLineRankingChart</code>、<code>renderDowntimeParetoChart</code>、<code>renderShiftHeatmapChart</code>），附坐标系注释、Tooltip 与点击交叉筛选回调。</li>
+            <li><code>app/static/app.js</code>：全页切片器与交叉筛选状态机、活跃筛选 Chips、查看底层 SQL 抽屉、下钻“让 Agent 诊断此异常”上下文透传、Agent Tool Trace 渲染与 SQL 沙箱交互；严格零不安全 DOM 字符串注入。</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="acc module-acc">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-warn">Layer 7</span> <code>scripts/</code> &amp; <code>tests/</code> — 初始化、全链路自动化验证与截图审计</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <ul>
+            <li><code>scripts/init_db.py</code>：CLI 重建模拟数仓与 SOP FTS5 索引，并输出加权 OEE 守恒校验结果。</li>
+            <li><code>scripts/capture_screenshots.py</code>：Playwright 自动截取桌面看板/交叉筛选/Agent Trace/SQL 沙箱与 390×844 手机端架构页高清截图至 <code>docs/screenshots/</code>。</li>
+            <li><code>tests/</code>：分 5 个测试套件覆盖星型模型与 OEE 守恒（<code>test_data_and_sql.py</code>）、SQL 注入与 <code>mode=ro</code> 防御（<code>test_sql_guard.py</code>）、全接口与安全头/CSV 注入（<code>test_api_bi.py</code>）、多步 Agent 与 LLM 降级（<code>test_agent_tools.py</code>）、Playwright 桌面端与 390px 移动端回归（<code>test_e2e_ui.py</code>）。</li>
+          </ul>
+        </div>
+      </details>
+    </section>
+
+    <!-- ================================================================
+         SECTION 4: 4 Core SQL Techniques & EXPLAIN QUERY PLAN Indexing
+         ================================================================ -->
+    <section id="sec-sql" class="card-section">
+      <div class="section-head">
+        <div>
+          <span class="section-kicker">Section 04 · SQL Craftsmanship &amp; Indexing</span>
+          <h2>4 段核心 SQL 技法逐行剖析 + EXPLAIN 索引策略</h2>
+          <p class="section-desc">以下片段全部摘自仓库真实 <code>app/sql/*.sql</code>，展示外企数据/BI 面试最常深挖的四类生产级 SQL 写法。</p>
+        </div>
+      </div>
+
+      <!-- SQL 1 -->
+      <div class="sql-block">
+        <div class="mini-card-head">
+          <span class="mini-card-title">技法 1 · 加权 OEE 数学守恒与单扫描双期对比</span>
+          <span class="tag tag-sky">app/sql/kpi_overview.sql</span>
+        </div>
+        <div class="code-wrap">
+          <div class="code-bar"><span>kpi_overview.sql · CTE + Conditional Bucketing + Weighted Rollup</span><span>Lines 40-96</span></div>
+          <pre><code>run_agg AS (
+    SELECT
+        period_bucket,
+        SUM(planned_minutes) AS total_planned_min,
+        SUM(operating_minutes) AS total_operating_min,
+        SUM(ideal_cycle_sec * total_units / 60.0) AS ideal_total_min,
+        SUM(ideal_cycle_sec * good_units / 60.0)  AS ideal_good_min,
+        SUM(total_units) AS total_units,
+        SUM(good_units)  AS good_units
+    FROM filtered_runs
+    WHERE period_bucket IS NOT NULL
+    GROUP BY period_bucket
+)
+SELECT
+    ROUND(ra.total_operating_min / NULLIF(ra.total_planned_min, 0), 4) AS availability,
+    ROUND(ra.ideal_total_min     / NULLIF(ra.total_operating_min, 0), 4) AS performance,
+    ROUND(CAST(ra.good_units AS REAL) / NULLIF(ra.total_units, 0), 4) AS quality_fpy,
+    ROUND(ra.ideal_good_min      / NULLIF(ra.total_planned_min, 0), 4) AS oee,
+    ROUND(ra.total_operating_min / NULLIF(COALESCE(da.unplanned_events, 0), 0), 1) AS mtbf_min,
+    ROUND(COALESCE(da.unplanned_dt_min, 0) / NULLIF(COALESCE(da.unplanned_events, 0), 0), 1) AS mttr_min
+FROM run_agg ra
+LEFT JOIN dt_agg da ON ra.period_bucket = da.period_bucket;</code></pre>
+        </div>
+        <ul class="sql-notes">
+          <li><strong>避免“平均值的平均”陷阱</strong>：先累加分子（有效运行时间、理想产出时间、良品数）与分母（计划时间、总产出），最后做除法，保证任意工厂/产线/班次切片均严格满足 <code>A × P × Q = OEE</code>。</li>
+          <li><strong>零除防护与单次扫描环比</strong>：全部分母包裹 <code>NULLIF(..., 0)</code> 避免 SQLite 除零异常；上游 <code>filtered_runs</code> 通过 <code>CASE WHEN</code> 一次扫表同时产出 <code>CURRENT</code> 与 <code>PREVIOUS</code> 两期数据。</li>
+          <li><strong>避免多事实表扇出膨胀（Fan-out Trap）</strong>：停机事件（<code>dt_agg</code>）与质量缺陷（<code>defect_agg</code>）先按 <code>period_bucket</code> 各自预聚合后再 <code>LEFT JOIN</code> 到 <code>run_agg</code>，防止多对多 JOIN 重复累加产出。</li>
+        </ul>
+      </div>
+
+      <!-- SQL 2 -->
+      <div class="sql-block">
+        <div class="mini-card-head">
+          <span class="mini-card-title">技法 2 · 7 日滚动均线（MA7）+ LAG() 环比/周同比</span>
+          <span class="tag tag-ok">app/sql/oee_daily_trend.sql</span>
+        </div>
+        <div class="code-wrap">
+          <div class="code-bar"><span>oee_daily_trend.sql · Rolling Window Frame + LAG()</span><span>Lines 30-55</span></div>
+          <pre><code>SELECT
+    run_date,
+    ROUND(oee, 4) AS oee,
+    ROUND(
+        AVG(oee) OVER (
+            ORDER BY run_date
+            ROWS BETWEEN 6 PRECEDING AND CURRENT ROW
+        ),
+        4
+    ) AS oee_ma7,
+    ROUND((oee - LAG(oee, 1) OVER (ORDER BY run_date)) * 100.0, 2) AS oee_dod_pp,
+    ROUND((oee - LAG(oee, 7) OVER (ORDER BY run_date)) * 100.0, 2) AS oee_wow_pp
+FROM daily_agg
+ORDER BY run_date ASC;</code></pre>
+        </div>
+        <ul class="sql-notes">
+          <li><strong>先聚合后开窗</strong>：<code>daily_agg</code> CTE 先按 <code>run_date</code> 算出每日加权 OEE，再在外层开窗计算 7 日滚动均线，消除日内换线与班次随机抖动，一眼暴露 <code>L-SZ-02</code> 近 14 天趋势滑坡。</li>
+          <li><strong>显式 <code>ROWS BETWEEN</code> 语义</strong>：使用物理行窗 <code>6 PRECEDING AND CURRENT ROW</code>（共 7 个生产日）而非模糊默认帧；配合 <code>LAG(oee, 1)</code>（日环比百分点）与 <code>LAG(oee, 7)</code>（周同比百分点）直接输出 BI 曲线 Tooltip 指标。</li>
+        </ul>
+      </div>
+
+      <!-- SQL 3 -->
+      <div class="sql-block">
+        <div class="mini-card-head">
+          <span class="mini-card-title">技法 3 · 80/20 帕累托累计占比窗口 + Top 故障设备归因</span>
+          <span class="tag tag-warn">app/sql/downtime_pareto.sql</span>
+        </div>
+        <div class="code-wrap">
+          <div class="code-bar"><span>downtime_pareto.sql · Cumulative Window SUM() + ROW_NUMBER()</span><span>Lines 40-77</span></div>
+          <pre><code>equip_rank AS (
+    SELECT reason_code, equipment_id, equipment_name,
+           ROUND(SUM(duration_minutes), 1) AS equip_minutes,
+           ROW_NUMBER() OVER (
+               PARTITION BY reason_code
+               ORDER BY SUM(duration_minutes) DESC, equipment_id ASC
+           ) AS rn
+    FROM filtered_dt
+    GROUP BY reason_code, equipment_id, equipment_name
+)
+SELECT
+    ROW_NUMBER() OVER (ORDER BY ra.total_minutes DESC, ra.reason_code ASC) AS pareto_rank,
+    ra.reason_code, ra.total_minutes,
+    ROUND(ra.total_minutes * 100.0 / NULLIF(SUM(ra.total_minutes) OVER (), 0), 2) AS share_pct,
+    ROUND(
+        SUM(ra.total_minutes) OVER (
+            ORDER BY ra.total_minutes DESC, ra.reason_code ASC
+            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+        ) * 100.0 / NULLIF(SUM(ra.total_minutes) OVER (), 0),
+        2
+    ) AS cumulative_pct,
+    er.equipment_id AS top_equipment_id
+FROM reason_agg ra
+LEFT JOIN equip_rank er ON ra.reason_code = er.reason_code AND er.rn = 1;</code></pre>
+        </div>
+        <ul class="sql-notes">
+          <li><strong>确定性累计曲线</strong>：<code>ORDER BY ra.total_minutes DESC, ra.reason_code ASC</code> 加入二级稳定键，并强制 <code>ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW</code>，防止默认 <code>RANGE</code> 帧在并列时长时让累计百分比“阶梯跳变”。</li>
+          <li><strong>单查询完成“原因 → 设备”定位</strong>：用 <code>equip_rank</code> CTE 内的 <code>ROW_NUMBER() OVER (PARTITION BY reason_code ...)</code> 取出每种停机原因的首要故障机台（如 <code>THERMAL_DRIFT → EQ-SZ02-RF1</code>），供看板与 Agent 直接溯源。</li>
+        </ul>
+      </div>
+
+      <!-- SQL 4 -->
+      <div class="sql-block">
+        <div class="mini-card-head">
+          <span class="mini-card-title">技法 4 · 多 CTE 基线对比异常检测 + RANK() 预警分级</span>
+          <span class="tag tag-danger">app/sql/anomaly_detection.sql</span>
+        </div>
+        <div class="code-wrap">
+          <div class="code-bar"><span>anomaly_detection.sql · Baseline vs Recent Multi-Signal Scoring</span><span>Lines 97-136</span></div>
+          <pre><code>CASE
+    WHEN (lc.recent_oee - lc.baseline_oee) * 100.0 &lt;= -6.0 THEN 'CRITICAL'
+    WHEN (lc.recent_day_oee - lc.recent_night_oee) * 100.0 &gt;= 8.0 THEN 'CRITICAL'
+    WHEN COALESCE(rd.recent_mttr_min, 0.0) &gt;= 26.0 THEN 'CRITICAL'
+    WHEN (lc.recent_oee - lc.baseline_oee) * 100.0 &lt;= -3.5
+         OR COALESCE(rd.recent_mttr_min, 0.0) &gt;= 22.0
+         OR (lc.recent_day_oee - lc.recent_night_oee) * 100.0 &gt;= 5.0 THEN 'WARNING'
+    ELSE 'NORMAL'
+END AS severity,
+-- 优先识别最具指向性的根因模式（班次断层 -&gt; 高 MTTR 长停机 -&gt; 全班次 OEE 骤降）
+CASE
+    WHEN (lc.recent_day_oee - lc.recent_night_oee) * 100.0 &gt;= 8.0 THEN 'NIGHT_SHIFT_GAP'
+    WHEN COALESCE(rd.recent_mttr_min, 0.0) &gt;= 26.0 THEN 'HIGH_MTTR_BREAKDOWN'
+    WHEN (lc.recent_oee - lc.baseline_oee) * 100.0 &lt;= -6.0 THEN 'OEE_SUDDEN_DROP'
+    WHEN (lc.recent_oee - lc.baseline_oee) * 100.0 &lt;= -3.5 THEN 'OEE_DRIFT'
+    ELSE 'STABLE'
+END AS anomaly_type
+...
+SELECT *,
+    RANK() OVER (
+        ORDER BY
+            CASE severity WHEN 'CRITICAL' THEN 0 WHEN 'WARNING' THEN 1 ELSE 2 END ASC,
+            oee_drop_pp ASC,
+            recent_mttr_min DESC
+    ) AS alert_rank
+FROM scored;</code></pre>
+        </div>
+        <ul class="sql-notes">
+          <li><strong>一套 SQL 同时捕捉三类制造风险</strong>：历史基线 vs 近 N 天 OEE 骤降（<code>&lt;= -6.0pp</code> CRITICAL / <code>&lt;= -3.5pp</code> WARNING）、同线白夜班 OEE 断层（<code>&gt;= 8.0pp</code> CRITICAL / <code>&gt;= 5.0pp</code> WARNING）、高 MTTR 长停机（<code>&gt;= 26.0m</code> CRITICAL / <code>&gt;= 22.0m</code> WARNING）。</li>
+          <li><strong>指向性优先分类（<code>anomaly_type</code>）</strong>：当某条产线既高 MTTR 或夜班断层又拉低整体 OEE 时，优先归类为 <code>NIGHT_SHIFT_GAP</code> 或 <code>HIGH_MTTR_BREAKDOWN</code>，再归类 <code>OEE_SUDDEN_DROP</code>，让看板预警标签与下游 Agent SOP 路由精准命中根因（实测 14 天窗口 3 条埋点产线全中、其余 6 条 0 误报）。</li>
+        </ul>
+      </div>
+
+      <h3>EXPLAIN QUERY PLAN 复合索引策略（<code>app/db/schema.sql</code>）</h3>
+      <p>面向时间范围切片 + 产线/原因下钻的典型 BI 负载，本库设计了 6 个复合 B-Tree 索引，且在 SQL 沙箱与 <code>QueryCatalog</code> 中直接回传 <code>EXPLAIN QUERY PLAN</code> 验证索引命中（<code>SEARCH ... USING INDEX</code>）：</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>索引名</th>
+              <th>所在表与列顺序</th>
+              <th>主要服务的查询模式与设计理由</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>idx_runs_date_line_shift</code></td>
+              <td><code>fact_production_runs(run_date, line_id, shift_code)</code></td>
+              <td>覆盖全站默认的时间范围切片（<code>BETWEEN :date_start AND :date_end</code>）+ 产线/班次下钻。</td>
+            </tr>
+            <tr>
+              <td><code>idx_runs_line_date</code></td>
+              <td><code>fact_production_runs(line_id, run_date)</code></td>
+              <td>服务单产线交叉筛选与 <code>anomaly_detection</code> 按产线定位历史基线，避免全日期范围扫描。</td>
+            </tr>
+            <tr>
+              <td><code>idx_downtime_date_line_reason</code></td>
+              <td><code>fact_downtime_events(event_date, line_id, reason_code)</code></td>
+              <td>加速帕累托分析与停机工单下钻按日期、产线、停机原因的三维筛选。</td>
+            </tr>
+            <tr>
+              <td><code>idx_downtime_equip_date</code></td>
+              <td><code>fact_downtime_events(equipment_id, event_date)</code></td>
+              <td>加速按关键机台（如 <code>EQ-CD03-RB1</code>）回溯历史停机与 MTTR 演变。</td>
+            </tr>
+            <tr>
+              <td><code>idx_defects_date_line_code</code></td>
+              <td><code>fact_quality_defects(defect_date, line_id, defect_code)</code></td>
+              <td>加速质检缺陷拆解、报废成本统计与产线×班次 Top 缺陷查询。</td>
+            </tr>
+            <tr>
+              <td><code>idx_agent_calls_trace</code></td>
+              <td><code>agent_tool_calls(trace_id, step_no)</code></td>
+              <td>保证 <code>/api/agent/history</code> 按 <code>trace_id</code> 顺序回放多步 Tool Trace 无全表扫描。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         SECTION 5: Key Engineering Tradeoffs
+         ================================================================ -->
+    <section id="sec-tradeoffs" class="card-section">
+      <div class="section-head">
+        <div>
+          <span class="section-kicker">Section 05 · Architectural Decisions</span>
+          <h2>关键工程取舍（Why This &amp; Production Evolution）</h2>
+          <p class="section-desc">外企二面最看重“为什么这样选、代价是什么、进生产怎么改”。</p>
+        </div>
+      </div>
+
+      <div class="grid-cards cols-2">
+        <div class="mini-card">
+          <div class="mini-card-head">
+            <span class="mini-card-title">1. SQLite (WAL + FTS5) vs PostgreSQL / ClickHouse</span>
+            <span class="tag tag-sky">存储引擎取舍</span>
+          </div>
+          <p><strong>选择原因</strong>：求职展示项目需要“拉下仓库 30 秒离线秒启、零 Docker/云账号依赖”，同时 SQLite 3.39+ 完整支持 CTE、窗口函数、外键约束、FTS5 全文检索和 <code>?mode=ro</code> 内核级只读。</p>
+          <p><strong>代价与生产演进</strong>：单文件 SQLite 写并发受限且不支持分布式列存分区。由于所有 SQL 遵循标准 ANSI 写法且与 FastAPI 通过 <code>QueryCatalog</code> / <code>connection.py</code> 解耦，进工厂生产可平滑迁移至 <strong>PostgreSQL + TimescaleDB</strong>（或 Azure Synapse / Snowflake）配合只读数据库账号与物化视图。</p>
+        </div>
+
+        <div class="mini-card">
+          <div class="mini-card-head">
+            <span class="mini-card-title">2. 零依赖原生 SVG vs Power BI / ECharts + CDN</span>
+            <span class="tag tag-ok">可视化方案取舍</span>
+          </div>
+          <p><strong>选择原因</strong>：外企内网或演示现场经常断网或屏蔽公共 CDN；纯原生 ES6 + <code>createElementNS</code> 绘制 4 类 SVG 图彻底消除供应链与构建工具故障，且能精细掌控交叉筛选状态机与无障碍属性。</p>
+          <p><strong>代价与生产演进</strong>：超大规模散点图（&gt;10k 点）SVG 节点开销高于 Canvas/WebGL，且少了 Power BI Desktop 的自助拖拽。正因底层采用标准 Kimball 星型模型，生产环境可直接将同一套 <code>dim_*</code>/<code>fact_*</code> 接入 <strong>Power BI / Tableau</strong>，把 SQL 加权公式平移为 DAX <code>DIVIDE(SUM(...), SUM(...))</code> 度量值。</p>
+        </div>
+
+        <div class="mini-card">
+          <div class="mini-card-head">
+            <span class="mini-card-title">3. 双引擎 Agent（离线 ReAct + 可选 LLM FC）</span>
+            <span class="tag tag-violet">AI 架构取舍</span>
+          </div>
+          <p><strong>选择原因</strong>：面试现场演示若强依赖外网 LLM，易受密钥失效、限流或延迟影响；纯写死脚本又无法体现真实 Agent 工程能力。因此默认提供 <code>offline_react</code>（动态解析问题并依据前一步 SQL 结果决定下一步 SOP 检索），同时完整实现 <code>planner_llm.py</code> 对接 OpenAI-compatible <code>tools</code> Function Calling。</p>
+          <p><strong>代价与生产演进</strong>：离线规划器对开放式长尾泛化不如前沿大模型；启用 LLM 模式后两者共用同一套 <code>ToolRegistry</code> JSON Schema，并在超时/错误时自动降级回离线引擎并显式标注 <code>fallback_reason</code>。</p>
+        </div>
+
+        <div class="mini-card">
+          <div class="mini-card-head">
+            <span class="mini-card-title">4. SQL / XSS / CSV 纵深防御护栏</span>
+            <span class="tag tag-danger">安全边界取舍</span>
+          </div>
+          <p><strong>选择原因</strong>：绝不依赖单一正则防线。SQL 沙箱叠加“注释剥离 + 单语句 + 白名单表/关键字 + 外层 <code>LIMIT</code> + URI <code>?mode=ro</code> + <code>PRAGMA query_only=ON</code> + VM 步数超时”七重拦截；前端启用无 <code>unsafe-inline</code> 的严格 CSP，禁用不安全 HTML 字符串写入，全站统一 DOM 节点构建 + <code>textContent</code>；CSV 导出转义 <code>= + - @</code> 防 Excel 公式注入。</p>
+          <p><strong>诚实边界</strong>：本地单机演示未接多租户 OAuth2/RBAC 与 HTTPS 终止，已在 <code>app/main.py</code> 通过 <code># TODO(security)</code> 显式记录生产上线必补项，并强制绑定 <code>127.0.0.1</code>。</p>
+        </div>
+      </div>
+
+      <div class="mini-card">
+        <div class="mini-card-head">
+          <span class="mini-card-title">5. 防止 Agent 幻觉（双源强制引用 + 前置拒答 + 审计落库）</span>
+          <span class="tag tag-warn">制造现场可靠性</span>
+        </div>
+        <p>制造排障对“瞎编数字”和“乱给停机处置步骤”零容忍。本系统采用三道硬约束：（1）<strong>数值必须来自 SQL 工具</strong>，每个数据结论强绑定 <code>[SQL#N]</code> 及底层查询名/行数/预览表；（2）<strong>工艺与维修建议必须来自 FTS5 SOP 检索</strong>，绑定 <code>[SOP#N]</code> 具体文档章节；（3）<strong>前置护栏拦截</strong>任何写库指令（如 <code>DELETE</code>/修改表）和制造域外闲聊（如天气/股票），直接返回 <code>status="refused"</code> 并完整写入 <code>agent_runs</code> &amp; <code>agent_tool_calls</code> 备查。</p>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         SECTION 6: 30s & 3min Bilingual Elevator Pitches
+         ================================================================ -->
+    <section id="sec-pitch" class="card-section">
+      <div class="section-head">
+        <div>
+          <span class="section-kicker">Section 06 · Interview Delivery</span>
+          <h2>30 秒 &amp; 3 分钟中英双语面试口述稿</h2>
+          <p class="section-desc">专为 Jabil（捷普）/ Accenture（埃森哲）/ ABB / Capgemini（凯捷）一面与二面准备，一键切换时长与语言。</p>
+        </div>
+      </div>
+
+      <div class="toolbar" role="group" aria-label="口述时长切换">
+        <button type="button" class="btn is-active" data-pitch-dur="30s" aria-pressed="true">30 秒电梯版 (30s)</button>
+        <button type="button" class="btn" data-pitch-dur="3min" aria-pressed="false">3 分钟深度版 (3min)</button>
+      </div>
+
+      <div class="toolbar" role="group" aria-label="语言切换">
+        <button type="button" class="btn is-active" data-pitch-lang="both" aria-pressed="true">中英对照 (CN + EN)</button>
+        <button type="button" class="btn" data-pitch-lang="cn" aria-pressed="false">仅中文 (CN)</button>
+        <button type="button" class="btn" data-pitch-lang="en" aria-pressed="false">English Only (EN)</button>
+      </div>
+
+      <!-- 30s Pitch -->
+      <article class="pitch-panel" data-pitch-block="30s">
+        <h4>30 秒电梯版 · Elevator Pitch <span class="tag tag-sky">适合自我介绍 / 电话初面</span></h4>
+        <div class="pitch-cn" data-lang="cn">
+          <p><strong>中文口述：</strong>“为了贴合制造数字化与数据/AI 应用岗位，我搭建了 <strong>FactoryOps Copilot</strong>——一个基于确定性模拟数据的离线制造运营分析与排障系统。底层采用 SQLite 星型数仓（4 张维度表、3 张事实表、6 个复合索引），用 CTE 和窗口函数实现了严格数学守恒的加权 OEE、7 日滚动均线、80/20 停机帕累托和基线异常检测；中间层提供 Power BI 风格的零依赖交互看板，支持多维切片、图表点击交叉筛选、查看底层 SQL 和只读 SQL 沙箱；上层集成了双引擎多工具 Agent，能先查 SQL 定位异常产线和首要故障设备，再动态检索中文 FTS5 维修 SOP，输出带 <code>[SQL#]</code> 和 <code>[SOP#]</code> 双重证据链的排障建议，并落地了只读 URI、严格 CSP 和全流程审计。”</p>
+        </div>
+        <div class="pitch-en" data-lang="en">
+          <p><strong>English Pitch:</strong> “To demonstrate end-to-end manufacturing digitalization skills, I built <strong>FactoryOps Copilot</strong>—a 100% offline analytics and troubleshooting copilot powered by deterministic simulated plant data. At the data layer, I designed a Kimball star schema in SQLite with four dimensions, three fact tables, and six composite indexes, implementing mathematically conserved weighted OEE, 7-day rolling averages, 80/20 downtime Pareto, and baseline anomaly detection via CTEs and window functions. On top of FastAPI, I built a zero-CDN Power BI-style dashboard with cross-filtering, View-SQL inspection, and a defense-in-depth read-only SQL sandbox. Finally, a dual-engine multi-tool Agent chains SQL diagnostics with CJK FTS5 SOP retrieval to deliver cited root-cause recommendations backed by full audit traces.”</p>
+        </div>
+      </article>
+
+      <!-- 3min Pitch -->
+      <article class="pitch-panel is-hidden" data-pitch-block="3min">
+        <h4>3 分钟深度版 · Technical Walkthrough <span class="tag tag-violet">适合技术二面 / 项目深挖</span></h4>
+        <div class="pitch-cn" data-lang="cn">
+          <p><strong>1. 背景与定位（30s）：</strong>“我之前的两个开源项目 <code>study-rag</code> 和 <code>evalqa-harness</code> 分别证明了非结构化 RAG 检索与测试评测能力，但面对外企制造数字化与数据咨询岗位，还需要结构化数仓 SQL 建模、BI 交互分析以及多工具 Agent 编排的落地证据。所以我设计了 <code>FactoryOps Copilot</code>，并从一开始就在界面、文档和数据库约束中明示全部采用 <code>seed=20261228</code> 模拟数据，避免夸大或失真。”</p>
+          <p><strong>2. 数据建模与核心 SQL（60s）：</strong>“数据层模拟了苏州、无锡、成都 3 座电子制造厂、9 条产线、27 台设备 90 天共 1,620 个班次的数据，按星型模型拆成 4 张维度表和产出、停机、质量缺陷 3 张事实表，并刻意埋入了 3 类真实产线常见异常：苏州 SMT-2号线回流焊温区漂移导致 OEE 骤降、无锡 1 号线夜班贴片机卡料形成白夜班断层、成都 3 号线机械臂伺服报警拉高 MTTR。在 8 个独立 <code>.sql</code> 查询里，我特别注意制造指标的严谨性——比如加权 OEE 绝不对班次 OEE 做简单平均，而是先汇总分子分母再求比，确保任意切片下严格满足 <code>A × P × Q = OEE</code>；用 <code>ROWS BETWEEN</code> 精确控制 7 日均线和帕累托累计占比窗口，并通过 <code>EXPLAIN QUERY PLAN</code> 验证 6 个复合索引命中。”</p>
+          <p><strong>3. BI 交互与多工具 Agent（60s）：</strong>“应用层用 FastAPI 封装 BI、SQL 沙箱和 Agent 三组路由。前端不依赖任何外部 CDN，用纯原生 SVG 实现了 4 张交互图，支持顶部切片器、点击产线条/帕累托柱/热力图单元格触发全局交叉筛选，每张卡片右上角都能直接打开底层 <code>.sql</code> 源码抽屉，且可一键把异常产线带上下文交给 Agent 诊断。Agent 层采用双引擎设计：默认离线确定性 ReAct 规划器能先跑异常检测和帕累托 SQL，再根据查出来的 Top 故障原因（如 <code>THERMAL_DRIFT</code>）动态检索 FTS5 维修 SOP，输出带 <code>[SQL#N]</code> 和 <code>[SOP#N]</code> 引用卡片及可视化 Tool Trace 的报告；配置 API 密钥后可无缝切换到 OpenAI-compatible Function Calling，共用同一套 6 工具契约并在超时时自动降级。”</p>
+          <p><strong>4. 安全护栏与工程验证（30s）：</strong>“为了贴近企业安全规范，SQL 沙箱做了从词法剥离注释、白名单表、强制 <code>LIMIT</code> 到 SQLite <code>?mode=ro</code> 只读连接和 VM 步数超时的多层防御；Web 层加了无 <code>unsafe-inline</code> 的严格 CSP、禁不安全 DOM 字符串拼接和 CSV 公式注入转义；全项目由 Pytest 单元、安全注入、Agent 编排及 Playwright 端到端测试闭环验证。接入真实工厂时，只需将底层只读连接切换到 MES/ERP 汇总库（如 PostgreSQL/Azure Synapse）并叠加企业 SSO 与 RBAC。”</p>
+        </div>
+        <div class="pitch-en" data-lang="en">
+          <p><strong>1. Motivation &amp; Transparency (30s):</strong> “My earlier projects—<code>study-rag</code> and <code>evalqa-harness</code>—covered unstructured RAG and QA evaluation. To round out my portfolio for manufacturing digitalization and data/AI consulting roles, I built <code>FactoryOps Copilot</code> to prove structured SQL modeling, Power BI-style analytics, and multi-tool Agent orchestration. All plant data is explicitly disclosed as deterministic simulation data (<code>seed=20261228</code>) across the UI, docs, and database constraints.”</p>
+          <p><strong>2. Star Schema &amp; SQL Rigor (60s):</strong> “I modeled 90 days and 1,620 shifts across three simulated electronics plants, nine lines, and 27 machines using four dimension tables and three fact tables—production runs, downtime events, and quality defects—with three planted anomalies: reflow oven thermal drift on <code>L-SZ-02</code>, night-shift feeder jams on <code>L-WX-01</code>, and high-MTTR robotic servo alarms on <code>L-CD-03</code>. Across eight standalone SQL files, I avoided naive averaging of shift OEE by aggregating numerators and denominators first so weighted <code>Availability × Performance × Quality = OEE</code> holds on every slice. I used explicit <code>ROWS BETWEEN</code> frames for 7-day rolling averages and 80/20 Pareto cumulative shares, backed by six composite indexes verified via <code>EXPLAIN QUERY PLAN</code>.”</p>
+          <p><strong>3. Interactive BI &amp; Dual-Engine Agent (60s):</strong> “FastAPI serves three route groups to a zero-CDN frontend whose four interactive charts are built with native SVG—supporting global slicers, click-to-cross-filter, per-chart View-SQL drawers, CSV export, and one-click handoff to the Agent. The Agent runs a deterministic offline ReAct planner by default—dynamically reading SQL outputs like <code>THERMAL_DRIFT</code> to query a pure-stdlib CJK bigram FTS5 SOP index—and can switch to OpenAI-compatible Function Calling over the exact same six-tool JSON schema with graceful timeout fallback. Every response cites <code>[SQL#N]</code> and <code>[SOP#N]</code> evidence and logs full tool traces to SQLite.”</p>
+          <p><strong>4. Security Guardrails &amp; Enterprise Path (30s):</strong> “Security is layered rather than regex-only: comment stripping, single-statement and table allowlists, forced row limits, SQLite URI <code>?mode=ro</code>, <code>PRAGMA query_only=ON</code>, and a VM progress timeout; plus strict CSP without <code>unsafe-inline</code>, safe DOM text construction, and CSV formula-injection neutralization. Automated Pytest and Playwright suites verify every layer. In production, the read-only adapter maps directly onto enterprise PostgreSQL or cloud warehouse views behind corporate SSO and RBAC.”</p>
+        </div>
+      </article>
+
+      <h3>按目标外企微调表达侧重点</h3>
+      <div class="grid-cards cols-2">
+        <div class="mini-card">
+          <div class="mini-card-head"><span class="mini-card-title">Jabil（捷普）· 电子制造 / EMS</span><span class="tag tag-sky">强调 SMT 工艺与良率</span></div>
+          <p>重点突出 SMT 产线 <code>L-SZ-02</code> 回流焊温区漂移→AOI 焊锡空洞/冷焊、<code>L-WX-01</code> 贴片机供料器卡料与白夜班断层，以及 OEE = A×P×Q 严谨口径与停机帕累托根因闭环。</p>
+        </div>
+        <div class="mini-card">
+          <div class="mini-card-head"><span class="mini-card-title">ABB · 工业自动化与机器人</span><span class="tag tag-danger">强调设备可靠性与 MTTR</span></div>
+          <p>重点突出 <code>L-CD-03</code> 六轴机械臂伺服装配单元 <code>EQ-CD03-RB1</code> 高 MTTR <code>SERVO_ALARM</code> 检测、设备维保 SOP 检索、OT/IT 数据分层与只读隔离安全意识。</p>
+        </div>
+        <div class="mini-card">
+          <div class="mini-card-head"><span class="mini-card-title">Accenture（埃森哲）· 数据与 AI 咨询</span><span class="tag tag-violet">强调标准化架构与可交付</span></div>
+          <p>重点突出多厂区统一星型模型、SQL→Power BI DAX 语义对齐、双引擎 Agent 降级与成本可控性、审计可追溯以及三项目能力矩阵的体系化补位。</p>
+        </div>
+        <div class="mini-card">
+          <div class="mini-card-head"><span class="mini-card-title">Capgemini（凯捷）· 智能制造数字化</span><span class="tag tag-ok">强调工程质量与安全合规</span></div>
+          <p>重点突出自动化测试金字塔（SQL 守恒 + 注入单测 + API + Agent + Playwright E2E）、零黑魔法可维护代码、严格 CSP/只读沙箱以及向云数仓迁移的清晰路线。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         SECTION 7: 12 High-Frequency Foreign-Enterprise Interview Q&As
+         ================================================================ -->
+    <section id="sec-qa" class="card-section">
+      <div class="section-head">
+        <div>
+          <span class="section-kicker">Section 07 · Deep-Dive Interview Prep</span>
+          <h2>外企高频面试追问 12 题逐题拆解</h2>
+          <p class="section-desc">覆盖 SQL、BI 建模、制造 KPI、Agent 工程、安全护栏与生产演进；按分类筛选，点开即看考察点与标准答案框架。</p>
+        </div>
+      </div>
+
+      <div class="toolbar" role="group" aria-label="面试题分类筛选">
+        <button type="button" class="btn is-active" data-qa-filter="all" aria-pressed="true">全部 (12)</button>
+        <button type="button" class="btn" data-qa-filter="sql" aria-pressed="false">SQL 与数仓</button>
+        <button type="button" class="btn" data-qa-filter="bi" aria-pressed="false">制造 KPI 与 BI</button>
+        <button type="button" class="btn" data-qa-filter="agent" aria-pressed="false">Agent 与检索</button>
+        <button type="button" class="btn" data-qa-filter="security" aria-pressed="false">安全与演进</button>
+        <button type="button" class="btn btn-ghost" id="toggle-all-qa">展开全部</button>
+        <span class="count-pill" id="qa-visible-count">当前显示 12 / 12 题</span>
+      </div>
+
+      <!-- Q1 -->
+      <details class="acc qa-item" data-cat="bi">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-sky">Q01 · 制造 KPI</span> 为什么不能对各班次 OEE 求算术平均？在 SQL 和 Power BI (DAX) 里如何保证 A×P×Q=OEE 守恒？</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <div class="qa-meta">
+            <div class="qa-box"><div class="qa-box-label">面试官考察意图</div>检验你是否真正懂 SEMI E10 / ISO 22400 制造指标与“比率不可直接平均”的数据分析基本功（辛普森悖论）。</div>
+            <div class="qa-box"><div class="qa-box-label">本项目落地证据</div><code>app/sql/kpi_overview.sql</code> &amp; <code>oee_daily_trend.sql</code>，全套单测校验任意切片误差 <code>&lt; 0.002</code>。</div>
+          </div>
+          <p><strong>回答要点：</strong>各班次、产线和产品的计划时间、实际运行时间及理想节拍不同，直接 <code>AVG(oee)</code> 会让低产出或短班次权重失真，且 <code>AVG(A) × AVG(P) × AVG(Q) ≠ AVG(OEE)</code>。正确做法是存储可加基础事实列，聚合时先求分子分母总和再做除法：<code>SUM(operating)/SUM(planned)</code> × <code>SUM(ideal_sec*total/60)/SUM(operating)</code> × <code>SUM(good)/SUM(total)</code>，中间项精确消去得到 <code>SUM(ideal_sec*good/60)/SUM(planned)</code>。在 Power BI 中同理，不能把 OEE 设为计算列后取 Average，而应写为显式 Measure，使用 <code>DIVIDE(SUM(...), SUM(...))</code>。</p>
+        </div>
+      </details>
+
+      <!-- Q2 -->
+      <details class="acc qa-item" data-cat="sql">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-ok">Q02 · SQL 窗口函数</span> 帕累托累计占比里 <code>ROWS BETWEEN</code> 和 <code>RANGE BETWEEN</code> 有什么区别？如何防止并列值导致曲线跳变？</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <div class="qa-meta">
+            <div class="qa-box"><div class="qa-box-label">面试官考察意图</div>区分“只会套窗口函数模板”与“理解 SQL 窗口帧底层执行语义”的候选人。</div>
+            <div class="qa-box"><div class="qa-box-label">本项目落地证据</div><code>app/sql/downtime_pareto.sql</code> 与 <code>quality_defects_breakdown.sql</code> 均显式声明物理行帧与二级排序键。</div>
+          </div>
+          <p><strong>回答要点：</strong>当窗口子句写了 <code>ORDER BY</code> 却省略窗口帧时，SQL 标准默认使用 <code>RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW</code>——它按“值范围”把相同排序键的所有并列行一次性全部加进来，如果两个停机原因时长恰好相等，它们的累计占比会同步跳到同一个更高数值，破坏单调递增的帕累托阶梯。本项目显式使用物理行帧 <code>ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW</code>，并在 <code>ORDER BY</code> 中追加确定性二级键 <code>reason_code ASC</code>，既避免并列跳变，也保证每次查询顺序完全可复现。</p>
+        </div>
+      </details>
+
+      <!-- Q3 -->
+      <details class="acc qa-item" data-cat="sql">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-ok">Q03 · 数仓建模</span> 为什么设计 4 维 3 事实星型模型而不是一张大宽表？<code>v_daily_line_oee</code> 等视图起什么作用？</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <div class="qa-meta">
+            <div class="qa-box"><div class="qa-box-label">面试官考察意图</div>考察 Kimball 维度建模意识、不同粒度事实表防扇出能力与语义层设计。</div>
+            <div class="qa-box"><div class="qa-box-label">本项目落地证据</div><code>app/db/schema.sql</code>（4 维表 + 3 不同粒度事实表 + 3 只读视图）。</div>
+          </div>
+          <p><strong>回答要点：</strong>三条业务事实的<strong>粒度（Grain）</strong>天生不同：产出是“产线×班次”粒度（1,620 行），停机是“工单事件”粒度（单班次 1~7 条），缺陷是“缺陷代码”粒度（单班次 2~3 条）。强行打平到一张大宽表会导致严重的数据冗余和聚合扇出翻倍（例如把停机和缺陷直接 JOIN 后对 <code>total_units</code> 求和会翻 N 倍）。星型模型让各事实表各守其粒度、共享一致维度（Conformed Dimensions：工厂/产线/设备/产品），同时提供 <code>v_daily_line_oee</code>、<code>v_downtime_detail</code>、<code>v_quality_detail</code> 三个只读视图作为语义便捷层，降低 SQL 沙箱与临时探索的 JOIN 门槛。</p>
+        </div>
+      </details>
+
+      <!-- Q4 -->
+      <details class="acc qa-item" data-cat="sql">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-ok">Q04 · SQL 性能优化</span> 事实表涨到千万行时，你现在的索引与 SQL 怎么扩展？如何用 <code>EXPLAIN QUERY PLAN</code> 定位瓶颈？</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <div class="qa-meta">
+            <div class="qa-box"><div class="qa-box-label">面试官考察意图</div>测试你是否具备从本地 Demo 迈向生产大数据量的性能调优思路。</div>
+            <div class="qa-box"><div class="qa-box-label">本项目落地证据</div><code>schema.sql</code> 6 个复合索引 + <code>query_catalog.py</code> / <code>sql_guard.py</code> 实时返回 <code>EXPLAIN QUERY PLAN</code>。</div>
+          </div>
+          <p><strong>回答要点：</strong>首先看 <code>EXPLAIN QUERY PLAN</code> 是否出现大表全表 <code>SCAN</code> 或高成本 <code>USE TEMP B-TREE FOR ORDER BY</code>。当前索引按最左前缀匹配日期范围与产线筛选（如 <code>(run_date, line_id, shift_code)</code> 和 <code>(line_id, run_date)</code>）。当数据进入千万~亿级时，我会分三步演进：（1）底层迁到 PostgreSQL/TimescaleDB 或列存数仓（ClickHouse/Snowflake），按 <code>run_date</code> 做月/日范围分区（Range Partitioning）；（2）对高频看板聚合建立按日/按周预聚合的物化视图（Materialized Views / DWS 层），把 <code>kpi_overview</code> 与 <code>oee_daily_trend</code> 降为毫秒级扫描；（3）针对可选参数 <code>(:factory_id IS NULL OR ...)</code> 在生产 SQL 生成器中改为动态拼接绑定参数条件，避免数据库优化器因通用参数表达式放弃索引裁剪。</p>
+        </div>
+      </details>
+
+      <!-- Q5 -->
+      <details class="acc qa-item" data-cat="bi">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-sky">Q05 · Power BI 落地</span> 你们用纯原生 SVG 模拟了 Power BI 交叉筛选与下钻，如果客户现场就是 Power BI Service，怎么无缝迁移？</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <div class="qa-meta">
+            <div class="qa-box"><div class="qa-box-label">面试官考察意图</div>埃森哲/凯捷/捷普大量使用真实 Power BI，验证你是否懂语义模型、筛选上下文（Filter Context）与 DAX 迁移。</div>
+            <div class="qa-box"><div class="qa-box-label">本项目落地证据</div>星型表结构与 <code>app/static/app.js</code> 共享状态切片器 + <code>charts.js</code> 点击交叉筛选。</div>
+          </div>
+          <p><strong>回答要点：</strong>本项目从设计第一天就按 Power BI 语义模型习惯落地：（1）4 维 3 事实星型模型直接导入 Power BI 建立单向 <code>1:*</code> 关系，外加标准 <code>DimDate</code> 日期表；（2）8 份 SQL 中的加权公式直接翻译为可复用的 DAX Measure（如 <code>OEE := DIVIDE(SUMX(...), SUM(fact_production_runs[planned_minutes]))</code>，7 日均线用 <code>AVERAGEX(DATESINPERIOD(...))</code>，帕累托用 <code>TOPN</code>/<code>RANKX</code> + <code>CALCULATE</code>）；（3）页面交互中的交叉筛选（Cross-filtering）、顶部切片器与明细下钻页（Drill-through page）与 Power BI 原生交互一一对应，甚至可以通过 Power BI Embedded 或按钮 URL 参数把当前筛选上下文带入外部 Copilot 服务。</p>
+        </div>
+      </details>
+
+      <!-- Q6 -->
+      <details class="acc qa-item" data-cat="agent">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-violet">Q06 · Agent 编排</span> 默认的离线 ReAct 规划器会不会像“写死规则”？和 LLM Function Calling 模式如何统一架构？</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <div class="qa-meta">
+            <div class="qa-box"><div class="qa-box-label">面试官考察意图</div>分辨真多工具 Agent 编排与“硬编码 if-else 返回死文案”。</div>
+            <div class="qa-box"><div class="qa-box-label">本项目落地证据</div><code>app/agent/tools.py</code>、<code>planner_offline.py</code>、<code>planner_llm.py</code>、<code>orchestrator.py</code>。</div>
+          </div>
+          <p><strong>回答要点：</strong>两者核心区别在“数据驱动决策”与“契约解耦”：（1）<code>planner_offline.py</code> 从不硬编码任何结论文案或故障代码，而是遵循 ReAct 观测-行动闭环——例如问“苏州 2 号线 OEE 为什么下降”时，第 1 步调用 <code>detect_line_anomalies</code> 真实读取库中异常信号，第 2 步调用 <code>analyze_downtime_pareto</code> 从真实返回值中提取 Top 原因（<code>THERMAL_DRIFT</code>）与故障设备，第 3 步调用 <code>analyze_quality_defects</code> 核对关联缺陷，第 4 步拿前面动态提取的故障代码去调 <code>search_sop_kb</code> 检索工艺规程，如果数据库里埋的异常换成了别的故障，回答和引用的 SOP 会随之自动改变；（2）离线与 LLM 两个规划器严格共用 <code>ToolRegistry</code> 的同一套 OpenAI-compatible JSON Schema 和 <code>AgentOrchestrator</code> 审计管线，通过环境变量一键切换并在 LLM 故障时优雅降级。</p>
+        </div>
+      </details>
+
+      <!-- Q7 -->
+      <details class="acc qa-item" data-cat="agent">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-violet">Q07 · 检索引擎取舍</span> 为什么这里用纯标准库 CJK 2-gram + SQLite FTS5，而不用 <code>study-rag</code> 里的向量 + FAISS？</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <div class="qa-meta">
+            <div class="qa-box"><div class="qa-box-label">面试官考察意图</div>考察工程选型是否“按场景选最简有效方案”，而非盲目堆重量级模型。</div>
+            <div class="qa-box"><div class="qa-box-label">本项目落地证据</div><code>app/kb/sop_index.py</code>（纯 Python stdlib 分词 + SQLite FTS5 BM25）。</div>
+          </div>
+          <p><strong>回答要点：</strong>这里需要区分两类语料特征：制造 SOP 排障检索高度依赖<strong>精确故障码、设备型号、工序术语</strong>（如 <code>THERMAL_DRIFT</code>、<code>FEEDER_JAM</code>、<code>SERVO_ALARM</code>、<code>AOI</code>、<code>SMED</code>），且知识库规模小（8~几百份结构化 SOP）。纯标准库 CJK 2-gram + 英文词元配合 SQLite FTS5 BM25 有三个明显优势：零 PyTorch/模型下载包袱、毫秒级延迟、对故障代码与中英混排术语召回极其精准；而当企业 SOP 扩张到数万页、且操作工使用大量口语化非标描述时，我完全可以把 <code>study-rag</code> 中验证过的 Hybrid（Dense Vector + BM25 融合 + Rerank）直接替换到 <code>search_sop_kb</code> 工具后面，对上层 Agent 完全透明。</p>
+        </div>
+      </details>
+
+      <!-- Q8 -->
+      <details class="acc qa-item" data-cat="agent">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-violet">Q08 · 防幻觉与可信度</span> 制造现场对错误建议容忍度极低，Agent 如何防止编造 KPI 数据或乱推维修步骤？</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <div class="qa-meta">
+            <div class="qa-box"><div class="qa-box-label">面试官考察意图</div>工业 AI 落地最核心的痛点就是幻觉与不可追责（Auditability）。</div>
+            <div class="qa-box"><div class="qa-box-label">本项目落地证据</div><code>orchestrator.py</code> 前置拒答 + <code>[SQL#N]</code>/<code>[SOP#N]</code> 双源引用 + <code>agent_runs</code>/<code>agent_tool_calls</code>。</div>
+          </div>
+          <p><strong>回答要点：</strong>本项目落地了“四重防幻觉机制”：（1）<strong>工具化取数</strong>：严禁模型凭记忆回答 KPI，所有数值必须由参数化 SQL 工具实时查出并附 <code>[SQL#N]</code> 及底层 <code>sql_id</code>、行数与原始结果预览；（2）<strong>文档绑定</strong>：所有维修处置步骤必须命中 FTS5 <code>sop_sections</code> 并标注 <code>[SOP#N]</code> 来源文档与章节；（3）<strong>明确拒答边界</strong>：对制造域外提问（天气、股票等）与数据修改意图直接前置拦截返回 <code>refused</code>，宁可拒答绝不编造；（4）<strong>全链路审计</strong>：每次提问生成唯一 <code>trace_id</code>，将全部步骤的入参、耗时、SQL ID、命中行数与引用存入 SQLite 审计表，并可结合 <code>evalqa-harness</code> 的评测方法持续做回归基准测试。</p>
+        </div>
+      </details>
+
+      <!-- Q9 -->
+      <details class="acc qa-item" data-cat="security">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-danger">Q09 · SQL 安全沙箱</span> 正则过滤 <code>DELETE</code>/<code>DROP</code> 容易被注释或编码绕过，你的只读 SQL 沙箱怎么实现纵深防御？怎么防慢查询拖死 CPU？</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <div class="qa-meta">
+            <div class="qa-box"><div class="qa-box-label">面试官考察意图</div>考察是否真正理解“纵深防御（Defense-in-Depth）”和资源耗尽（DoS）防护。</div>
+            <div class="qa-box"><div class="qa-box-label">本项目落地证据</div><code>app/db/sql_guard.py</code> + <code>app/db/connection.py</code> + <code>tests/test_sql_guard.py</code>。</div>
+          </div>
+          <p><strong>回答要点：</strong>沙箱从不把安全押在单一校验上，而是分应用层与引擎层两道硬防线：<strong>应用层</strong>先剥离 <code>--</code> 与 <code>/* ... */</code> 注释防注释绕过，拒绝多语句分号，只放行 <code>SELECT</code>/<code>WITH</code>，拦截全部 DDL/DML/PRAGMA/ATTACH/TRIGGER 关键词并拒绝 <code>sqlite_master</code> 及内部审计/SOP 表，仅允许白名单业务表/视图，再在外层包裹 <code>SELECT * FROM (...) LIMIT 200</code> 防海量结果内存打爆；<strong>数据库引擎层</strong>即使应用层被绕过，连接本身使用 SQLite URI <code>?mode=ro</code> + <code>PRAGMA query_only = ON</code> 从内核拒绝任何写操作，同时注册 <code>conn.set_progress_handler()</code> 每 1,000 条虚拟机指令计数，超过 <code>200,000</code> 步强制中断笛卡尔积等恶意慢查询。</p>
+        </div>
+      </details>
+
+      <!-- Q10 -->
+      <details class="acc qa-item" data-cat="security">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-danger">Q10 · Web 与数据安全</span> 为什么专门做无 <code>unsafe-inline</code> CSP、禁不安全 DOM 字符串注入和 CSV 公式注入防护？</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <div class="qa-meta">
+            <div class="qa-box"><div class="qa-box-label">面试官考察意图</div>外企安全合规（OWASP Top 10 / AppSec）非常看重细节习惯与边界意识。</div>
+            <div class="qa-box"><div class="qa-box-label">本项目落地证据</div><code>app/main.py</code> 安全中间件 + <code>app/api/routes_bi.py</code> CSV 导出 + <code>app/static/*.js</code>。</div>
+          </div>
+          <p><strong>回答要点：</strong>（1）<strong>XSS 防护双保险</strong>：全站 JS 统一用 <code>document.createElement</code> / <code>createElementNS</code> + <code>textContent</code> 渲染数据库返回字段与 Agent 回答，绝不拼接原始 HTML 字符串；再叠加严格 HTTP 头 <code>Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; frame-ancestors 'none'</code>（零 <code>unsafe-inline</code>），即使未来出现疏漏也无法执行注入脚本；（2）<strong>CSV 公式注入（CSV Injection）</strong>：制造工程师习惯用 Excel 打开导出的停机工单明细，若备注字段以 <code>=</code>、<code>+</code>、<code>-</code>、<code>@</code> 开头可能触发 Excel 公式执行，因此导出前统一对高危前缀加单引号中和；（3）同时配置 <code>nosniff</code>、<code>X-Frame-Options: DENY</code>、<code>Cache-Control: no-store</code>、<code>X-Request-ID</code>、滑动窗口限流与 <code>127.0.0.1</code> 仅回环绑定。</p>
+        </div>
+      </details>
+
+      <!-- Q11 -->
+      <details class="acc qa-item" data-cat="security">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-danger">Q11 · 企业级演进</span> 现在是单机 SQLite + 模拟数据，如果明天要接入 Jabil / ABB 真实工厂的 MES/SCADA/ERP，架构怎么改？</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <div class="qa-meta">
+            <div class="qa-box"><div class="qa-box-label">面试官考察意图</div>考察端到端系统设计视野：OT/IT 集成、数据管道、权限治理与高可用部署。</div>
+            <div class="qa-box"><div class="qa-box-label">本项目落地证据</div>清晰的分层边界（数据/SQL/KB/Agent/API 解耦）与 <code>app/main.py</code> 中 <code># TODO(security)</code> 说明。</div>
+          </div>
+          <p><strong>回答要点：</strong>分四个层面平滑升级，保留核心业务与 Agent 契约不变：（1）<strong>数据接入与数仓层</strong>：用定时 ETL / CDC（如 Kafka + Debezium / Airflow + dbt）对接产线 MES、SCADA 与 SAP ERP，落入 ODS → DWD → 星型 DWS（PostgreSQL/Azure Synapse/Snowflake），保持 <code>dim_*</code>/<code>fact_*</code> 语义稳定并加数据质量校验（类似 <code>evalqa-harness</code>）；（2）<strong>权限与网络安全</strong>：引入企业 SSO（Azure AD / OIDC）+ 基于厂区/产线的行级权限（RLS），反向代理终止 TLS，数据库账号严格按角色分配只读视图权限；（3）<strong>知识库与 Agent 层</strong>：SOP 接入企业文档库（SharePoint/Confluence）带版本生效期管理，大规模拟合转为 Hybrid 向量+BM25，并增加人机确认（Human-in-the-Loop）工单触发而非直接下发 PLC 控制；（4）<strong>可观测性</strong>：把 <code>X-Request-ID</code> 与 <code>agent_runs</code> 接入 OpenTelemetry / Prometheus / Grafana 监控查询延迟、工具成功率与 Token 成本。</p>
+        </div>
+      </details>
+
+      <!-- Q12 -->
+      <details class="acc qa-item" data-cat="bi">
+        <summary>
+          <span class="acc-lead"><span class="tag tag-warn">Q12 · 诚实性与掌控力</span> 面试官追问“这用的是模拟数据且有 AI 辅助编码，你怎么证明核心设计与代码是你真正掌控的？”</span>
+          <span class="acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="acc-body">
+          <div class="qa-meta">
+            <div class="qa-box"><div class="qa-box-label">面试官考察意图</div>检验职业诚信（Integrity）、真实技术深度以及 AI 时代工程师的架构把关能力。</div>
+            <div class="qa-box"><div class="qa-box-label">本项目落地证据</div>全站顶部模拟数据横幅 + README/架构页声明 + 清晰代码注释 + 可现场白板改 SQL/讲边界。</div>
+          </div>
+          <p><strong>回答要点：</strong>大方坦诚、用工程细节证实力：（1）<strong>绝不造假</strong>：我没有隐私合规权限把真实工厂 MES 数据带到公开仓库，因此在 UI 横幅、README、文档和 <code>dim_factory.is_simulated=1</code> 约束里四处明示模拟数据；（2）<strong>合理使用 AI 提效，人类握紧关键决策</strong>：我会明确区分 AI 帮我加速了哪些样板编码，而哪些核心设计与取舍由我主导把关——例如星型数仓为什么按三粒度拆表防扇出、OEE 数学守恒的加权推导、帕累托 <code>ROWS</code> vs <code>RANGE</code> 细节、SQL 沙箱七层防御为什么缺一不可，以及自动化测试与“草稿→独立审计→修订”的闭环验收；（3）<strong>欢迎现场追问或白板改造</strong>：现场可以任意挑一段 SQL、一个安全测试用例或一个 Agent 工具链路，我能从头讲清设计原因并手写改动。</p>
+        </div>
+      </details>
+
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    FactoryOps Copilot · Offline Self-Contained Architecture &amp; Interview Guide · Simulated Data (<code>seed=20261228</code>) · Zero External Dependencies
+  </footer>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /* 1. Module Code Map: Expand All / Collapse All */
+      var toggleModulesBtn = document.getElementById("toggle-all-modules");
+      var moduleItems = document.querySelectorAll("details.module-acc");
+
+      function syncModulesButton() {
+        if (!toggleModulesBtn || !moduleItems.length) {
+          return;
+        }
+        var allOpen = true;
+        moduleItems.forEach(function (item) {
+          if (!item.open) {
+            allOpen = false;
+          }
+        });
+        toggleModulesBtn.textContent = allOpen ? "折叠全部模块" : "展开全部模块";
+      }
+
+      if (toggleModulesBtn) {
+        toggleModulesBtn.addEventListener("click", function () {
+          var shouldOpen = false;
+          moduleItems.forEach(function (item) {
+            if (!item.open) {
+              shouldOpen = true;
+            }
+          });
+          moduleItems.forEach(function (item) {
+            item.open = shouldOpen;
+          });
+          syncModulesButton();
+        });
+        moduleItems.forEach(function (item) {
+          item.addEventListener("toggle", syncModulesButton);
+        });
+        syncModulesButton();
+      }
+
+      /* 2. Bilingual Elevator Pitch Switcher (30s / 3min x CN / EN / Both) */
+      var activeDur = "30s";
+      var activeLang = "both";
+      var durButtons = document.querySelectorAll("[data-pitch-dur]");
+      var langButtons = document.querySelectorAll("[data-pitch-lang]");
+      var pitchBlocks = document.querySelectorAll("[data-pitch-block]");
+
+      function renderPitchView() {
+        durButtons.forEach(function (btn) {
+          var isMatch = btn.getAttribute("data-pitch-dur") === activeDur;
+          btn.classList.toggle("is-active", isMatch);
+          btn.setAttribute("aria-pressed", isMatch ? "true" : "false");
+        });
+
+        langButtons.forEach(function (btn) {
+          var isMatch = btn.getAttribute("data-pitch-lang") === activeLang;
+          btn.classList.toggle("is-active", isMatch);
+          btn.setAttribute("aria-pressed", isMatch ? "true" : "false");
+        });
+
+        pitchBlocks.forEach(function (block) {
+          var showBlock = block.getAttribute("data-pitch-block") === activeDur;
+          block.classList.toggle("is-hidden", !showBlock);
+          var cnPart = block.querySelector('[data-lang="cn"]');
+          var enPart = block.querySelector('[data-lang="en"]');
+          if (cnPart) {
+            cnPart.classList.toggle("is-hidden", activeLang === "en");
+          }
+          if (enPart) {
+            enPart.classList.toggle("is-hidden", activeLang === "cn");
+          }
+        });
+      }
+
+      durButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          activeDur = btn.getAttribute("data-pitch-dur") || "30s";
+          renderPitchView();
+        });
+      });
+
+      langButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          activeLang = btn.getAttribute("data-pitch-lang") || "both";
+          renderPitchView();
+        });
+      });
+
+      renderPitchView();
+
+      /* 3. Interview Q&A Category Filter + Expand/Collapse All */
+      var activeQaFilter = "all";
+      var qaFilterButtons = document.querySelectorAll("[data-qa-filter]");
+      var qaItems = document.querySelectorAll("details.qa-item");
+      var qaCountEl = document.getElementById("qa-visible-count");
+      var toggleQaBtn = document.getElementById("toggle-all-qa");
+
+      function getVisibleQaItems() {
+        var visible = [];
+        qaItems.forEach(function (item) {
+          if (!item.classList.contains("is-hidden")) {
+            visible.push(item);
+          }
+        });
+        return visible;
+      }
+
+      function syncQaButton() {
+        if (!toggleQaBtn) {
+          return;
+        }
+        var visible = getVisibleQaItems();
+        var allOpen = visible.length > 0 && visible.every(function (item) {
+          return item.open;
+        });
+        toggleQaBtn.textContent = allOpen ? "折叠当前题" : "展开全部";
+      }
+
+      function renderQaFilter() {
+        var shown = 0;
+        qaFilterButtons.forEach(function (btn) {
+          var isMatch = btn.getAttribute("data-qa-filter") === activeQaFilter;
+          btn.classList.toggle("is-active", isMatch);
+          btn.setAttribute("aria-pressed", isMatch ? "true" : "false");
+        });
+
+        qaItems.forEach(function (item) {
+          var cat = item.getAttribute("data-cat");
+          var match = activeQaFilter === "all" || cat === activeQaFilter;
+          item.classList.toggle("is-hidden", !match);
+          if (match) {
+            shown += 1;
+          }
+        });
+
+        if (qaCountEl) {
+          qaCountEl.textContent = "当前显示 " + shown + " / " + qaItems.length + " 题";
+        }
+        syncQaButton();
+      }
+
+      qaFilterButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          activeQaFilter = btn.getAttribute("data-qa-filter") || "all";
+          renderQaFilter();
+        });
+      });
+
+      if (toggleQaBtn) {
+        toggleQaBtn.addEventListener("click", function () {
+          var visible = getVisibleQaItems();
+          var shouldOpen = visible.some(function (item) {
+            return !item.open;
+          });
+          visible.forEach(function (item) {
+            item.open = shouldOpen;
+          });
+          syncQaButton();
+        });
+      }
+
+      qaItems.forEach(function (item) {
+        item.addEventListener("toggle", syncQaButton);
+      });
+
+      renderQaFilter();
+    })();
+  </script>
+</body>
+</html>

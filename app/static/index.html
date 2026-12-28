@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FactoryOps Copilot — 制造数字化 BI 分析与多工具 AI 排障工作台</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <!-- Permanent Simulated Data Disclosure Banner -->
+  <div class="sim-banner" role="banner" aria-label="模拟数据声明">
+    <span class="sim-badge">SIMULATED DATA</span>
+    <span class="sim-text" id="sim-banner-text">
+      seed=20261228 · 90天模拟工厂数据（苏州 / 无锡 / 成都模拟产线与维修 SOP，仅用于制造数字化工程演示，非真实企业业务）
+    </span>
+    <span class="sim-meta" id="sim-banner-meta">100% Offline · Read-Only SQLite</span>
+  </div>
+
+  <!-- Top Navigation Header -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">FO</div>
+        <div class="brand-copy">
+          <div class="brand-title">FactoryOps Copilot</div>
+          <div class="brand-subtitle">Manufacturing SQL Analytics · Power BI Workbench · Multi-Tool Agent</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" aria-label="主功能视图">
+        <button type="button" class="nav-tab is-active" data-view="dashboard" id="tab-dashboard">
+          运营分析看板
+        </button>
+        <button type="button" class="nav-tab" data-view="agent" id="tab-agent">
+          AI 排障助手
+        </button>
+        <button type="button" class="nav-tab" data-view="sql" id="tab-sql">
+          只读 SQL 实验室
+        </button>
+      </nav>
+
+      <div class="topbar-status">
+        <span class="status-pill" id="header-date-range">加载数据范围…</span>
+        <span class="status-pill status-pill--accent" id="header-engine-badge">Offline ReAct</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- =================================================================== -->
+    <!-- VIEW 1: POWER BI OPERATIONS DASHBOARD                               -->
+    <!-- =================================================================== -->
+    <section class="view-panel is-active" id="view-dashboard" aria-label="运营分析看板">
+      <!-- Global Slicer Bar -->
+      <section class="card slicer-card" aria-label="全局数据切片器">
+        <div class="slicer-row">
+          <div class="slicer-group">
+            <span class="slicer-label">时间窗口</span>
+            <div class="preset-group" role="group" aria-label="快捷日期范围">
+              <button type="button" class="preset-btn" data-preset="14d" id="preset-14d">14D</button>
+              <button type="button" class="preset-btn is-active" data-preset="30d" id="preset-30d">30D</button>
+              <button type="button" class="preset-btn" data-preset="90d" id="preset-90d">90D</button>
+            </div>
+          </div>
+
+          <div class="slicer-group">
+            <label class="slicer-label" for="filter-date-start">开始日期</label>
+            <input type="date" id="filter-date-start" class="slicer-input">
+          </div>
+
+          <div class="slicer-group">
+            <label class="slicer-label" for="filter-date-end">结束日期</label>
+            <input type="date" id="filter-date-end" class="slicer-input">
+          </div>
+
+          <div class="slicer-group">
+            <label class="slicer-label" for="filter-factory">模拟工厂</label>
+            <select id="filter-factory" class="slicer-select">
+              <option value="">全部工厂 (3)</option>
+            </select>
+          </div>
+
+          <div class="slicer-group">
+            <label class="slicer-label" for="filter-line">产线</label>
+            <select id="filter-line" class="slicer-select">
+              <option value="">全部产线 (9)</option>
+            </select>
+          </div>
+
+          <div class="slicer-group">
+            <label class="slicer-label" for="filter-shift">班次</label>
+            <select id="filter-shift" class="slicer-select slicer-select--narrow">
+              <option value="">全部班次</option>
+              <option value="DAY">白班 (DAY)</option>
+              <option value="NIGHT">夜班 (NIGHT)</option>
+            </select>
+          </div>
+
+          <div class="slicer-group">
+            <label class="slicer-label" for="filter-product">产品型号</label>
+            <select id="filter-product" class="slicer-select">
+              <option value="">全部产品 (6)</option>
+            </select>
+          </div>
+
+          <div class="slicer-actions">
+            <button type="button" class="btn btn-secondary" id="btn-reset-filters">重置筛选</button>
+            <button type="button" class="btn btn-primary" id="btn-export-csv">导出 CSV</button>
+          </div>
+        </div>
+
+        <!-- Active Cross-Filter Chips -->
+        <div class="chips-bar" id="active-filter-chips" aria-live="polite">
+          <span class="chips-hint">提示：点击下方任意产线条形、帕累托柱状或班次热力单元格即可全页交叉筛选 (Cross-Filtering)</span>
+        </div>
+      </section>
+
+      <!-- 5 KPI Delta Cards -->
+      <section class="kpi-grid" aria-label="核心制造 KPI 指标">
+        <article class="card kpi-card" id="kpi-card-oee">
+          <div class="kpi-head">
+            <span class="kpi-title">加权 OEE (A×P×Q)</span>
+            <button type="button" class="sql-link-btn" data-sql-id="kpi_overview">SQL</button>
+          </div>
+          <div class="kpi-main">
+            <span class="kpi-value" id="kpi-oee-val">--</span>
+            <span class="delta-badge delta-badge--neutral" id="kpi-oee-delta">--</span>
+          </div>
+          <div class="kpi-sub" id="kpi-oee-breakdown">A: -- · P: -- · Q: --</div>
+        </article>
+
+        <article class="card kpi-card" id="kpi-card-fpy">
+          <div class="kpi-head">
+            <span class="kpi-title">一次良品率 (FPY)</span>
+            <span class="kpi-tag">加权质量</span>
+          </div>
+          <div class="kpi-main">
+            <span class="kpi-value" id="kpi-fpy-val">--</span>
+            <span class="delta-badge delta-badge--neutral" id="kpi-fpy-delta">--</span>
+          </div>
+          <div class="kpi-sub" id="kpi-fpy-sub">不良品: -- · 报废成本: --</div>
+        </article>
+
+        <article class="card kpi-card" id="kpi-card-downtime">
+          <div class="kpi-head">
+            <span class="kpi-title">非计划停机时长</span>
+            <span class="kpi-tag">越低越好</span>
+          </div>
+          <div class="kpi-main">
+            <span class="kpi-value" id="kpi-dt-val">--</span>
+            <span class="delta-badge delta-badge--neutral" id="kpi-dt-delta">--</span>
+          </div>
+          <div class="kpi-sub" id="kpi-dt-sub">故障次数: -- 次</div>
+        </article>
+
+        <article class="card kpi-card" id="kpi-card-mttr">
+          <div class="kpi-head">
+            <span class="kpi-title">平均修复时间 (MTTR)</span>
+            <span class="kpi-tag">可靠性</span>
+          </div>
+          <div class="kpi-main">
+            <span class="kpi-value" id="kpi-mttr-val">--</span>
+            <span class="delta-badge delta-badge--neutral" id="kpi-mttr-delta">--</span>
+          </div>
+          <div class="kpi-sub" id="kpi-mtbf-sub">MTBF: -- min</div>
+        </article>
+
+        <article class="card kpi-card kpi-card--alert" id="kpi-card-alerts">
+          <div class="kpi-head">
+            <span class="kpi-title">异常产线预警</span>
+            <button type="button" class="sql-link-btn" data-sql-id="anomaly_detection">SQL</button>
+          </div>
+          <div class="kpi-main">
+            <span class="kpi-value" id="kpi-alerts-val">--</span>
+            <span class="delta-badge delta-badge--warn" id="kpi-alerts-badge">检测中</span>
+          </div>
+          <div class="kpi-sub" id="kpi-alerts-sub">基线骤降 / 班次断层 / 高 MTTR</div>
+        </article>
+      </section>
+
+      <!-- 2x2 Pure Native SVG Charts Grid -->
+      <section class="charts-grid" aria-label="交互式 SVG 分析图表">
+        <!-- Chart 1: OEE Daily Trend + 7d MA -->
+        <article class="card chart-card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">OEE 每日趋势与 7 日滚动均线</h2>
+              <p class="card-subtitle">窗口函数 AVG() OVER 7D MA · 绿色虚线为目标基准</p>
+            </div>
+            <div class="card-tools">
+              <button type="button" class="btn-outline-sm" data-sql-id="oee_daily_trend">查看 SQL</button>
+            </div>
+          </div>
+          <div class="chart-stage" id="chart-oee-trend" aria-label="OEE 每日趋势图"></div>
+        </article>
+
+        <!-- Chart 2: Line OEE Ranking (Clickable Cross-Filter) -->
+        <article class="card chart-card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">产线 OEE 绩效排行（异常线置顶）</h2>
+              <p class="card-subtitle">点击任一条形交叉筛选全页产线 · 再次点击取消</p>
+            </div>
+            <div class="card-tools">
+              <button type="button" class="btn-outline-sm" data-sql-id="line_ranking">查看 SQL</button>
+            </div>
+          </div>
+          <div class="chart-stage" id="chart-line-ranking" aria-label="产线 OEE 排行图"></div>
+        </article>
+
+        <!-- Chart 3: 80/20 Downtime Pareto Combo -->
+        <article class="card chart-card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">停机原因 80/20 帕累托分析</h2>
+              <p class="card-subtitle">柱形为停机分钟 · 红线为累计占比 · 点击柱形筛选明细表</p>
+            </div>
+            <div class="card-tools">
+              <label class="toggle-inline" for="toggle-include-planned">
+                <input type="checkbox" id="toggle-include-planned">
+                <span>含计划换线</span>
+              </label>
+              <button type="button" class="btn-outline-sm" data-sql-id="downtime_pareto">查看 SQL</button>
+            </div>
+          </div>
+          <div class="chart-stage" id="chart-downtime-pareto" aria-label="停机帕累托图"></div>
+        </article>
+
+        <!-- Chart 4: Line x Shift OEE Heatmap -->
+        <article class="card chart-card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">产线 × 班次 OEE 矩阵热力图</h2>
+              <p class="card-subtitle">暴露白夜班效率断层（如 L-WX-01 夜班）· 点击单元格交叉筛选</p>
+            </div>
+            <div class="card-tools">
+              <button type="button" class="btn-outline-sm" data-sql-id="shift_defect_heatmap">查看 SQL</button>
+            </div>
+          </div>
+          <div class="chart-stage" id="chart-shift-heatmap" aria-label="班次 OEE 热力图"></div>
+        </article>
+      </section>
+
+      <!-- Bottom Drill-Through Panel -->
+      <section class="card drilldown-card" aria-label="下钻明细与异常诊断">
+        <div class="card-header drilldown-header">
+          <div class="subtabs" role="tablist">
+            <button type="button" class="subtab is-active" data-drill="anomalies" id="subtab-anomalies">
+              异常检测预警
+            </button>
+            <button type="button" class="subtab" data-drill="events" id="subtab-events">
+              停机工单明细
+            </button>
+            <button type="button" class="subtab" data-drill="defects" id="subtab-defects">
+              质检缺陷与报废成本
+            </button>
+          </div>
+          <div class="card-tools">
+            <span class="meta-count" id="drilldown-meta-count">-- 条记录</span>
+            <button type="button" class="btn-outline-sm" id="btn-drilldown-sql" data-sql-id="anomaly_detection">查看 SQL</button>
+          </div>
+        </div>
+
+        <div class="table-wrap" id="drilldown-table-container"></div>
+      </section>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- VIEW 2: MULTI-TOOL AGENT COPILOT                                    -->
+    <!-- =================================================================== -->
+    <section class="view-panel" id="view-agent" aria-label="AI 排障助手">
+      <div class="agent-layout">
+        <!-- Left Column: Chat & Prompt Controls -->
+        <section class="card agent-chat-card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">FactoryOps 多工具排障 Agent</h2>
+              <p class="card-subtitle">自动串联 SQL 指标查询 + 帕累托/缺陷拆解 + SOP FTS5 知识检索，严格输出 [SQL#] 与 [SOP#] 依据</p>
+            </div>
+            <div class="card-tools">
+              <label class="sr-only" for="agent-engine-select">推理引擎</label>
+              <select id="agent-engine-select" class="slicer-select slicer-select--compact">
+                <option value="auto">引擎：Auto (默认离线)</option>
+                <option value="offline_react">引擎：Offline ReAct</option>
+                <option value="llm_function_calling">引擎：LLM Function Calling</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="agent-context-bar" id="agent-context-bar">
+            <span class="context-label">当前继承看板上下文：</span>
+            <span class="context-summary" id="agent-context-summary">全厂 · 近 30 天</span>
+            <button type="button" class="btn-link-xs" id="btn-sync-context">同步看板切片</button>
+            <button type="button" class="btn-link-xs" id="btn-clear-context">清除约束</button>
+          </div>
+
+          <div class="prompt-presets" aria-label="典型演示问题">
+            <div class="prompt-presets-title">一键面试演示提问：</div>
+            <div class="prompt-chips" id="agent-preset-chips"></div>
+          </div>
+
+          <div class="agent-messages" id="agent-messages" aria-live="polite"></div>
+
+          <form class="agent-composer" id="agent-form">
+            <label class="sr-only" for="agent-input">输入制造运维排障问题</label>
+            <textarea
+              id="agent-input"
+              class="agent-textarea"
+              rows="2"
+              placeholder="输入制造排障问题，例如：苏州 SMT-2号线近 14 天 OEE 为什么骤降？给出数据和 SOP 处置建议…"
+            ></textarea>
+            <div class="agent-composer-actions">
+              <span class="composer-hint">Enter 发送 · Shift+Enter 换行 · 所有 SQL 工具均运行于只读沙箱</span>
+              <button type="submit" class="btn btn-primary" id="btn-agent-send">发送诊断请求</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Right Column: Visual Tool Trace, Citations, Audit History & SOP KB -->
+        <section class="card agent-inspector-card">
+          <div class="card-header">
+            <div class="subtabs" role="tablist">
+              <button type="button" class="subtab is-active" data-inspector="trace" id="inspector-tab-trace">
+                Tool Trace & 引用
+              </button>
+              <button type="button" class="subtab" data-inspector="history" id="inspector-tab-history">
+                审计历史
+              </button>
+              <button type="button" class="subtab" data-inspector="sops" id="inspector-tab-sops">
+                SOP 知识库 (8)
+              </button>
+            </div>
+            <div class="card-tools">
+              <span class="meta-count" id="trace-meta-badge">等待执行</span>
+            </div>
+          </div>
+
+          <div class="inspector-body is-active" id="inspector-panel-trace"></div>
+          <div class="inspector-body" id="inspector-panel-history"></div>
+          <div class="inspector-body" id="inspector-panel-sops"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- VIEW 3: READ-ONLY SQL SANDBOX                                       -->
+    <!-- =================================================================== -->
+    <section class="view-panel" id="view-sql" aria-label="只读 SQL 实验室">
+      <div class="sql-layout">
+        <!-- Left Sidebar: Templates & Star Schema Explorer -->
+        <aside class="card sql-sidebar">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">星型模型与精选 SQL</h2>
+              <p class="card-subtitle">只读白名单 · mode=ro · MAX 200 行</p>
+            </div>
+          </div>
+
+          <div class="sql-guard-pills">
+            <span class="guard-pill">SELECT / WITH Only</span>
+            <span class="guard-pill">query_only=ON</span>
+            <span class="guard-pill">VM 步数超时中断</span>
+          </div>
+
+          <div class="sidebar-section">
+            <h3 class="sidebar-heading">面试精选模板（点击载入）</h3>
+            <div class="template-list" id="sql-template-list"></div>
+          </div>
+
+          <div class="sidebar-section">
+            <h3 class="sidebar-heading">允许访问的表与只读视图</h3>
+            <div class="schema-tree" id="sql-schema-tree"></div>
+          </div>
+        </aside>
+
+        <!-- Right Workspace: Editor, Guardrail Banner, EXPLAIN & Results -->
+        <section class="sql-main">
+          <div class="card sql-editor-card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">只读 SQL 沙箱编辑器</h2>
+                <p class="card-subtitle">支持多表 JOIN、CTE、窗口函数与 EXPLAIN QUERY PLAN 索引验证；禁止任何写库/DDL/PRAGMA/系统表操作</p>
+              </div>
+              <div class="card-tools">
+                <span class="meta-count" id="sql-status-badge">就绪</span>
+              </div>
+            </div>
+
+            <label class="sr-only" for="sql-editor">SQL 查询语句</label>
+            <textarea
+              id="sql-editor"
+              class="sql-textarea"
+              spellcheck="false"
+              rows="6"
+              placeholder="输入只读 SELECT 或 WITH 查询，按 Ctrl+Enter 执行…"
+            ></textarea>
+
+            <div class="sql-toolbar">
+              <div class="sql-toolbar-left">
+                <button type="button" class="btn btn-primary" id="btn-sql-run">执行只读查询 (Ctrl+Enter)</button>
+                <button type="button" class="btn btn-danger-outline" id="btn-sql-demo-delete">
+                  测试 DELETE 安全拦截
+                </button>
+                <button type="button" class="btn btn-secondary" id="btn-sql-clear">清空</button>
+              </div>
+              <label class="toggle-inline" for="toggle-sql-explain">
+                <input type="checkbox" id="toggle-sql-explain" checked>
+                <span>返回 EXPLAIN QUERY PLAN</span>
+              </label>
+            </div>
+
+            <div class="sql-alert is-hidden" id="sql-error-banner" role="alert"></div>
+          </div>
+
+          <div class="card sql-explain-card is-hidden" id="sql-explain-card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">EXPLAIN QUERY PLAN（索引命中分析）</h3>
+              </div>
+              <span class="meta-count" id="sql-explain-summary"></span>
+            </div>
+            <div class="explain-list" id="sql-explain-list"></div>
+          </div>
+
+          <div class="card sql-result-card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">查询结果集</h3>
+              </div>
+              <span class="meta-count" id="sql-result-meta">尚未执行查询</span>
+            </div>
+            <div class="table-wrap" id="sql-result-table"></div>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <!-- Slide-Over Drawer for "View SQL" -->
+  <div class="drawer-backdrop is-hidden" id="sql-drawer-backdrop" aria-hidden="true"></div>
+  <aside class="sql-drawer is-hidden" id="sql-drawer" role="dialog" aria-modal="true" aria-labelledby="sql-drawer-title">
+    <div class="drawer-header">
+      <div>
+        <span class="drawer-query-id" id="sql-drawer-query-id">query_id</span>
+        <h2 class="drawer-title" id="sql-drawer-title">底层 SQL 源码</h2>
+      </div>
+      <button type="button" class="btn-icon-close" id="btn-close-sql-drawer" aria-label="关闭 SQL 抽屉">×</button>
+    </div>
+
+    <div class="drawer-body">
+      <div class="drawer-tags" id="sql-drawer-tags"></div>
+      <p class="drawer-note">
+        此查询来自后端白名单命名 SQL 文件（<code>app/sql/*.sql</code>），所有筛选参数均采用 SQLite 命名参数绑定并通过只读连接执行。
+      </p>
+      <pre class="code-block" id="sql-drawer-code"></pre>
+    </div>
+
+    <div class="drawer-footer">
+      <button type="button" class="btn btn-secondary" id="btn-drawer-copy">复制 SQL</button>
+      <button type="button" class="btn btn-primary" id="btn-drawer-open-sandbox">在 SQL 实验室中运行</button>
+    </div>
+  </aside>
+
+  <!-- Floating Tooltip for Native SVG Charts -->
+  <div class="chart-tooltip is-hidden" id="chart-tooltip" role="tooltip"></div>
+
+  <!-- Non-blocking Inline Toast -->
+  <div class="toast is-hidden" id="app-toast" role="status" aria-live="polite"></div>
+
+  <script src="/static/charts.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
