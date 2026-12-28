@@ -17,12 +17,15 @@ cross-filtering and the multi-tool Agent produce verifiable, repeatable root-cau
 from __future__ import annotations
 
 import random
-import sqlite3
+from tempfile import TemporaryDirectory
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from app.db.connection import get_rw_connection
+from app.db.connection import get_ro_connection, get_rw_connection
+
+APP_ID = 0x464F5053  # FOPS
+SCHEMA_VERSION = 2
 
 SIMULATION_SEED = 20261228
 SIM_START_DATE = date(2026, 9, 29)  # 90-day horizon ending 2026-12-27
@@ -124,21 +127,47 @@ def _pick_equipment(line_id: str, preferred_suffix: str, equip_by_line: dict[str
     for eq_id in candidates:
         if eq_id.endswith(preferred_suffix):
             return eq_id
-    return candidates[0]
+    raise ValueError(f"No station {preferred_suffix} on {line_id}")
 
 
-def generate_seed_database(db_path: Path, reset: bool = True) -> dict[str, Any]:
-    """Create schema and populate deterministic 90-day simulated manufacturing data."""
+def _check_owner(path: Path) -> None:
+    # A failed read, unrelated database or old demo must never trigger a reset.
+    with get_ro_connection(path) as db:
+        if (
+            db.execute("PRAGMA application_id").fetchone()[0] != APP_ID
+            or db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION
+        ):
+            raise ValueError("非当前版本的 FactoryOps 模拟库，已保留原文件。请指定新的 FACTORYOPS_DB_PATH。")
+        if not db.execute("SELECT 1 FROM fact_production_runs LIMIT 1").fetchone():
+            raise ValueError("模拟库为空，请检查文件或显式重建。")
+
+
+def generate_seed_database(db_path: Path, reset: bool = False) -> dict[str, Any]:
+    """Build off to the side. Explicit reset only accepts a recognized demo."""
+    exists = db_path.exists()
+    if exists:
+        if not reset:
+            raise FileExistsError(db_path)
+        _check_owner(db_path)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=db_path.parent) as folder:
+        candidate = Path(folder) / "seed.db"
+        stats = _populate(candidate)
+        _check_owner(candidate)
+        if exists:
+            # SQLite backup acquires destination locks, unlike unlinking a live WAL database.
+            with get_ro_connection(candidate) as source, get_rw_connection(db_path) as dest:
+                if dest.execute("PRAGMA application_id").fetchone()[0] != APP_ID:
+                    raise ValueError("数据库已改变，取消重建。")
+                source.backup(dest)
+        else:
+            # Atomic create without overwriting another process's initialization.
+            db_path.hardlink_to(candidate)
+        return stats
+
+
+def _populate(db_path: Path) -> dict[str, Any]:
     schema_sql = (Path(__file__).resolve().parent / "schema.sql").read_text(encoding="utf-8")
-
-    if reset and db_path.exists():
-        db_path.unlink()
-        # Clean up any leftover WAL/SHM sidecar files when rebuilding from scratch.
-        for suffix in ("-wal", "-shm"):
-            sidecar = Path(str(db_path) + suffix)
-            if sidecar.exists():
-                sidecar.unlink()
-
     rng = random.Random(SIMULATION_SEED)
     equipment_rows = _build_equipment_rows()
     equip_by_line: dict[str, list[str]] = {}
@@ -179,7 +208,9 @@ def generate_seed_database(db_path: Path, reset: bool = True) -> dict[str, Any]:
             prod_choices = LINE_DEFAULT_PRODUCTS[line_id]
 
             for shift_code in ("DAY", "NIGHT"):
-                product_id = prod_choices[(day_offset + (0 if shift_code == "DAY" else 1)) % len(prod_choices)]
+                product_id = prod_choices[
+                    (day_offset + (0 if shift_code == "DAY" else 1)) % len(prod_choices)
+                ]
                 product = product_map[product_id]
                 ideal_cycle_sec = product[4]
                 unit_std_cost = product[3]
@@ -187,9 +218,9 @@ def generate_seed_database(db_path: Path, reset: bool = True) -> dict[str, Any]:
                 run_id = f"RUN-{cur_date.strftime('%Y%m%d')}-{line_id.replace('L-', '')}-{shift_code[0]}"
 
                 # Determine whether this shift hits one of the 3 planted anomalies.
-                is_anom_sz02 = (line_id == "L-SZ-02" and days_from_end < 14)
-                is_anom_wx01_night = (line_id == "L-WX-01" and shift_code == "NIGHT" and days_from_end < 21)
-                is_anom_cd03_servo = (line_id == "L-CD-03" and days_from_end < 30)
+                is_anom_sz02 = line_id == "L-SZ-02" and days_from_end < 14
+                is_anom_wx01_night = line_id == "L-WX-01" and shift_code == "NIGHT" and days_from_end < 21
+                is_anom_cd03_servo = line_id == "L-CD-03" and days_from_end < 30
 
                 # --- 1) Generate Downtime Events for this Shift ---
                 shift_events: list[tuple[str, float]] = []
@@ -200,10 +231,19 @@ def generate_seed_database(db_path: Path, reset: bool = True) -> dict[str, Any]:
 
                 # Normal random micro-downtime (1-2 minor events)
                 base_event_count = 1 if rng.random() < 0.72 else 2
-                normal_codes = ["FEEDER_JAM", "AOI_FALSE_CALL", "SPI_PASTE_CLEAN", "MATERIAL_WAIT", "THERMAL_DRIFT"]
+                normal_codes = [
+                    "FEEDER_JAM",
+                    "AOI_FALSE_CALL",
+                    "SPI_PASTE_CLEAN",
+                    "MATERIAL_WAIT",
+                    "THERMAL_DRIFT",
+                ]
                 if line_id == "L-CD-03":
                     normal_codes.append("SERVO_ALARM")
 
+                # The robotic cell replaces the AOI station on this line.
+                if line_id == "L-CD-03":
+                    normal_codes[normal_codes.index("AOI_FALSE_CALL")] = "FEEDER_JAM"
                 for _ in range(base_event_count):
                     code = rng.choice(normal_codes)
                     base_dur = reason_map[code][5]
@@ -365,6 +405,7 @@ def generate_seed_database(db_path: Path, reset: bool = True) -> dict[str, Any]:
 
                 w_sum = sum(weights[c] for c in chosen_codes)
                 remaining = total_defects
+                allocated_scrap = 0
                 for idx_c, d_code in enumerate(chosen_codes):
                     if idx_c == len(chosen_codes) - 1:
                         qty = remaining
@@ -375,8 +416,14 @@ def generate_seed_database(db_path: Path, reset: bool = True) -> dict[str, Any]:
                     if qty <= 0:
                         continue
                     _, d_label, station, pref_suffix = defect_map[d_code]
+                    if line_id == "L-CD-03" and pref_suffix == "AO1":
+                        pref_suffix = "RB1"
                     eq_id = _pick_equipment(line_id, pref_suffix, equip_by_line)
-                    scrap_cost = round(qty * unit_std_cost * 0.42, 2)
+                    # Round the cumulative allocation so the last group absorbs any remainder.
+                    through = total_defects if idx_c == len(chosen_codes) - 1 else total_defects - remaining
+                    new_total = round(scrap_units * through / total_defects)
+                    scrap_cost = round((new_total - allocated_scrap) * unit_std_cost, 2)
+                    allocated_scrap = new_total
                     defect_id = f"DF-{defect_seq:05d}"
                     defect_rows.append(
                         (
@@ -398,6 +445,8 @@ def generate_seed_database(db_path: Path, reset: bool = True) -> dict[str, Any]:
 
     with get_rw_connection(db_path) as conn:
         conn.executescript(schema_sql)
+        conn.execute(f"PRAGMA application_id={APP_ID}")
+        conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         conn.executemany(
             """
             INSERT INTO dim_factory (factory_id, factory_name, city, region, plant_type, target_oee, is_simulated)
@@ -476,24 +525,11 @@ def ensure_database_ready(db_path: Path, sop_dir: Path) -> dict[str, Any]:
     """Ensure SQLite star schema, synthetic data, and SOP FTS5 index are initialized."""
     from app.kb.sop_index import index_sop_documents
 
-    needs_seed = not db_path.exists()
-    if not needs_seed:
-        try:
-            with get_rw_connection(db_path) as conn:
-                cnt = conn.execute("SELECT COUNT(*) FROM fact_production_runs").fetchone()[0]
-                needs_seed = cnt == 0
-        except sqlite3.Error:
-            needs_seed = True
-
-    stats: dict[str, Any] = {}
-    if needs_seed:
-        stats = generate_seed_database(db_path, reset=True)
-
-    # Always make sure SOP FTS5 table is populated if empty.
-    with get_rw_connection(db_path) as conn:
-        sop_cnt = conn.execute("SELECT COUNT(*) FROM sop_sections").fetchone()[0]
-    if sop_cnt == 0:
-        stats["sop_sections"] = index_sop_documents(db_path, sop_dir)
-    else:
-        stats["sop_sections"] = sop_cnt
+    stats = {}
+    if not db_path.exists():
+        stats = generate_seed_database(db_path)
+    _check_owner(db_path)
+    with get_ro_connection(db_path) as conn:
+        count = conn.execute("SELECT COUNT(*) FROM sop_sections").fetchone()[0]
+    stats["sop_sections"] = count or index_sop_documents(db_path, sop_dir)
     return stats

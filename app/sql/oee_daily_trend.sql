@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Query ID: oee_daily_trend
 -- Title: 每日 OEE 趋势与 7 日滚动均线 / 环比波动
--- Techniques: Multi-table JOIN, CTE, Window AVG (7-day Rolling MA), LAG()
+-- Techniques: Multi-table JOIN, CTE, Window AVG (7-day Rolling MA), Calendar RANGE
 -- =============================================================================
 
 WITH daily_agg AS (
@@ -35,17 +35,22 @@ SELECT
     ROUND(oee, 4) AS oee,
     ROUND(
         AVG(oee) OVER (
-            ORDER BY run_date
-            ROWS BETWEEN 6 PRECEDING AND CURRENT ROW
+            -- Range covers seven calendar days. Days without production have no OEE.
+            ORDER BY julianday(run_date)
+            RANGE BETWEEN 6 PRECEDING AND CURRENT ROW
         ),
         4
     ) AS oee_ma7,
     ROUND(
-        (oee - LAG(oee, 1) OVER (ORDER BY run_date)) * 100.0,
+        (oee - MAX(oee) OVER (
+            ORDER BY julianday(run_date) RANGE BETWEEN 1 PRECEDING AND 1 PRECEDING
+        )) * 100.0,
         2
     ) AS oee_dod_pp,
     ROUND(
-        (oee - LAG(oee, 7) OVER (ORDER BY run_date)) * 100.0,
+        (oee - MAX(oee) OVER (
+            ORDER BY julianday(run_date) RANGE BETWEEN 7 PRECEDING AND 7 PRECEDING
+        )) * 100.0,
         2
     ) AS oee_wow_pp,
     ROUND(downtime_min, 1) AS downtime_min,

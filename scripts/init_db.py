@@ -1,8 +1,8 @@
 """CLI utility to initialize or rebuild the simulated SQLite database & SOP FTS5 index.
 
 Usage:
-    python scripts/init_db.py             # Rebuild DB + SOP index and verify OEE math
-    python scripts/init_db.py --no-reset  # Only initialize if DB/SOP tables are empty
+    python scripts/init_db.py             # Initialize DB + SOP index and verify OEE math
+    python scripts/init_db.py --reset     # Explicitly replace a recognized v2 demo, including history
 """
 
 from __future__ import annotations
@@ -44,10 +44,10 @@ def verify_oee_conservation(catalog: QueryCatalog) -> tuple[bool, list[str]]:
             continue
         a = float(cur["availability"])
         p = float(cur["performance"])
-        q = float(cur["quality_fpy"])
+        q = float(cur["quality_oee"])
         oee = float(cur["oee"])
         diff = abs(a * p * q - oee)
-        ok = diff < 0.002
+        ok = diff < 1e-10
         if not ok:
             all_ok = False
         status = "OK" if ok else "FAIL"
@@ -63,10 +63,11 @@ def main() -> int:
         description="Initialize FactoryOps Copilot simulated SQLite DB and SOP FTS5 index."
     )
     parser.add_argument(
-        "--no-reset",
+        "--reset",
         action="store_true",
-        help="Keep existing database if already populated instead of rebuilding from scratch.",
+        help="Replace an existing FactoryOps v2 demo, including audit history.",
     )
+    parser.add_argument("--no-reset", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--db-path",
         type=str,
@@ -77,7 +78,9 @@ def main() -> int:
 
     settings = load_settings(db_path_override=args.db_path)
 
-    if args.no_reset:
+    if args.no_reset and args.reset:
+        parser.error("conflicting reset flags")
+    if not args.reset:
         stats = ensure_database_ready(settings.db_path, settings.sop_dir)
     else:
         stats = generate_seed_database(settings.db_path, reset=True)
@@ -91,7 +94,7 @@ def main() -> int:
 
     catalog = QueryCatalog(settings.db_path, settings.sql_dir)
     ok, report_lines = verify_oee_conservation(catalog)
-    print("\n=== Weighted OEE Conservation Verification (|A*P*Q - OEE| < 0.002) ===")
+    print("\n=== Weighted OEE Conservation Verification (|A*P*Q - OEE| < 1e-10) ===")
     for line in report_lines:
         print(line)
 
@@ -101,7 +104,7 @@ def main() -> int:
         if row["severity"] != "NORMAL":
             print(
                 f"  [{row['severity']:<8}] {row['line_id']} ({row['anomaly_type']}) "
-                f"OEE drop={row['oee_drop_pp']:+.2f}pp | shift_gap={row['shift_gap_pp']:+.2f}pp "
+                f"OEE delta={row['oee_drop_pp']}pp | shift_gap={row['shift_gap_pp']}pp "
                 f"| MTTR={row['recent_mttr_min']}m | top={row['top_reason_code']} ({row['top_equipment_id']})"
             )
 

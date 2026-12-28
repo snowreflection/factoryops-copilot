@@ -1,7 +1,7 @@
 """Optional OpenAI-compatible Function Calling planner (`llm_function_calling`).
 
 Activated ONLY when LLM_API_KEY + LLM_BASE_URL + LLM_MODEL are configured in `.env`.
-Executes up to 5 rounds of tool_calls against the EXACT SAME `ToolRegistry` used by
+Executes up to 5 rounds of tool_calls against the shared `ToolRegistry` used by
 the offline planner, assigns `[SQL#N]` and `[SOP#N]` evidence IDs, and raises
 `LlmPlannerError` on network/API/timeout errors so `AgentOrchestrator` can fall back
 cleanly to `offline_react`.
@@ -10,10 +10,13 @@ cleanly to `offline_react`.
 from __future__ import annotations
 
 import json
+import re
+
 from typing import Any
 
 import httpx
 
+from app.agent.planner_offline import ParsedRequest, _fmt_pct, scope
 from app.agent.tools import ToolRegistry
 from app.config import Settings
 
@@ -26,7 +29,8 @@ SYSTEM_PROMPT = (
     "1. Always ground numeric facts in tool outputs and cite exact evidence tags like [SQL#1], [SQL#2].\n"
     "2. For troubleshooting or KPI definition questions, also call search_sop_kb and cite [SOP#1], [SOP#2].\n"
     "3. Never fabricate numbers or claim data comes from a real enterprise.\n"
-    "4. Answer concisely in Chinese with three clear sections: 结论摘要, 关键数据依据, 根因与处置建议."
+    "4. Select evidence by returning only [SQL#N] [SOP#N] tags. The server renders all facts. "
+    "Use named queries only, with the supplied scope. Never generate SQL."
 )
 
 
@@ -50,7 +54,7 @@ class LlmFunctionCallingPlanner:
     def run(
         self,
         question: str,
-        context_filters: dict[str, Any] | None = None,
+        req: ParsedRequest,
     ) -> dict[str, Any]:
         if not self.settings.llm_enabled:
             raise LlmPlannerError("LLM 未配置完整（缺少 LLM_API_KEY / LLM_BASE_URL / LLM_MODEL）。")
@@ -61,12 +65,8 @@ class LlmFunctionCallingPlanner:
             "Content-Type": "application/json",
         }
 
-        user_prompt = question
-        if context_filters:
-            non_empty = {k: v for k, v in context_filters.items() if v not in (None, "")}
-            if non_empty:
-                user_prompt = f"{question}\n\n[当前看板筛选上下文]: {json.dumps(non_empty, ensure_ascii=False)}"
-
+        expected = scope(req)
+        user_prompt = question + "\nQuery scope: " + json.dumps(expected)
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_prompt},
@@ -76,7 +76,11 @@ class LlmFunctionCallingPlanner:
         citations: list[dict[str, Any]] = []
         sql_counter = 0
         sop_counter = 0
-        tools_payload = self.registry.openai_tools_schema()
+        tools_payload = [
+            t
+            for t in self.registry.openai_tools_schema()
+            if t["function"]["name"] not in {"run_safe_readonly_sql", "lookup_event"}
+        ]
 
         client = self._injected_client or httpx.Client(timeout=self.settings.llm_timeout_seconds)
         owns_client = self._injected_client is None
@@ -122,10 +126,22 @@ class LlmFunctionCallingPlanner:
                     raw_args = fn.get("arguments") or "{}"
                     try:
                         parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
-                    except json.JSONDecodeError:
-                        parsed_args = {}
+                    except (ValueError, TypeError) as exc:
+                        raise LlmPlannerError("工具参数格式错误") from exc
+                    if not isinstance(parsed_args, dict) or tool_name not in {
+                        t["function"]["name"] for t in tools_payload
+                    }:
+                        raise LlmPlannerError("无效工具或参数")
+                    if tool_name != "search_sop_kb":
+                        # The model cannot silently expand a slicer or change the time period.
+                        allowed = {**expected, "recent_days": req.recent_days, "include_planned": False}
+                        if any(k not in allowed or v != allowed[k] for k, v in parsed_args.items()):
+                            raise LlmPlannerError("模型请求与分析范围不一致")
+                        parsed_args = expected.copy()
 
                     res = self.registry.execute(tool_name, parsed_args)
+                    if not res["ok"] or not res["rows"]:
+                        raise LlmPlannerError("工具失败或无数据")
                     evidence_ids: list[str] = []
 
                     if res["ok"] and res["kind"] == "sql":
@@ -160,7 +176,7 @@ class LlmFunctionCallingPlanner:
                     steps.append(
                         {
                             "step_no": len(steps) + 1,
-                            "thought": str(message.get("content") or f"LLM 第 {round_idx} 轮决定调用 `{tool_name}`"),
+                            "thought": f"第 {round_idx} 轮 · {tool_name}",
                             "tool_name": tool_name,
                             "arguments": res["arguments"],
                             "evidence_id": ", ".join(evidence_ids) if evidence_ids else None,
@@ -195,23 +211,70 @@ class LlmFunctionCallingPlanner:
             if not final_text:
                 raise LlmPlannerError("LLM 达到最大工具调用轮次后未生成最终回答。")
 
-            first_line = next((ln.strip("# ").strip() for ln in final_text.splitlines() if ln.strip()), final_text[:160])
-            return {
-                "status": "completed",
-                "sections": {
-                    "summary": first_line,
-                    "findings": [c["detail"] if c["kind"] == "sql" else c["title"] for c in citations if c["kind"] == "sql"],
-                    "actions": [c["snippet"] for c in citations if c["kind"] == "sop"],
-                },
-                "answer": final_text,
-                "steps": steps,
-                "citations": citations,
-                "followups": [
-                    "检查全厂近 14 天异常预警产线",
-                    "对比无锡 L-WX-01 白夜班 OEE 断层",
-                    "查看近 30 天非计划停机 80/20 帕累托分析",
-                ],
-            }
+            return render_evidence(req.intent, final_text, steps, citations)
+        except (TypeError, KeyError, AttributeError, IndexError) as exc:
+            raise LlmPlannerError("模型响应结构错误") from exc
         finally:
             if owns_client:
                 client.close()
+
+
+def render_evidence(intent, text, steps, citations):
+    """Treat generated text as untrusted. Only use its selection of real evidence."""
+    ids = set(re.findall(r"\[((?:SQL|SOP)#\d+)\]", text))
+    known = {c["id"] for c in citations}
+    if not ids or not ids <= known:
+        raise LlmPlannerError("缺失或虚构的证据编号")
+    required = {
+        "anomaly": "anomaly_detection",
+        "shift": "anomaly_detection",
+        "equipment": "equipment_reliability",
+        "overview": "kpi_overview",
+        "pareto": "downtime_pareto",
+        "quality": "quality_defects_breakdown",
+    }
+    source = next(
+        (
+            step
+            for step in steps
+            if intent in required and step["sql_id"] == required[intent] and step["evidence_id"] in ids
+        ),
+        None,
+    )
+    actions = [
+        f"{c['title']} · {c['snippet']} [{c['id']}]"
+        for c in citations
+        if c["kind"] == "sop" and c["id"] in ids
+    ]
+    if not actions or (intent != "sop" and not source):
+        raise LlmPlannerError("未引用所需工具的有效结果")
+    summary = "模拟知识库匹配条款"
+    findings = []
+    if source:
+        row = source["preview_rows"][0]
+        if intent == "anomaly" and row["severity"] != "NORMAL" and row["drop_level"]:
+            summary = (
+                f"{row['line_id']} · {row['anomaly_type']} · OEE {_fmt_pct(row['recent_oee'])}，"
+                f"较基线 {row['oee_drop_pp']:+.2f} pp，主要停机码 {row['top_reason_code']}"
+            )
+            if not row["top_reason_code"] or not any(row["top_reason_code"] in action for action in actions):
+                raise LlmPlannerError("SOP 未匹配主要停机码")
+        elif intent == "overview" and row.get("period_bucket") == "CURRENT":
+            summary = f"OEE {_fmt_pct(row['oee'])}，计件 FPY {_fmt_pct(row['quality_fpy'])}"
+        elif intent == "equipment" and row["failures"]:
+            summary = (
+                f"{row['equipment_id']} · 设备故障 MTTR {row['mttr_min']:.2f} 分钟，{row['failures']} 次"
+            )
+        else:
+            raise LlmPlannerError("此类结果使用本地规则复核")
+        args = source["arguments"]
+        summary = f"{args['date_start']} 至 {args['date_end']} · {summary} [{source['evidence_id']}]"
+        findings.append("结论取自选定工具的实际返回值，相关性不代表因果。")
+    return {
+        "status": "completed",
+        "sections": {"summary": summary, "findings": findings, "actions": actions},
+        "answer": "\n".join([summary, *findings, *actions]),
+        "steps": steps,
+        "citations": citations,
+        "followups": [],
+    }

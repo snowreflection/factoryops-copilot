@@ -25,6 +25,8 @@ WITH scoped_runs AS (
     WHERE r.run_date <= :date_end
       AND (:factory_id IS NULL OR l.factory_id = :factory_id)
       AND (:line_id IS NULL OR r.line_id = :line_id)
+      AND (:shift_code IS NULL OR r.shift_code = :shift_code)
+      AND (:product_id IS NULL OR r.product_id = :product_id)
 ),
 line_compare AS (
     SELECT
@@ -51,20 +53,19 @@ line_compare AS (
         AVG(CASE WHEN win_bucket = 'RECENT' THEN downtime_minutes END) AS recent_avg_dt_shift
     FROM scoped_runs
     GROUP BY factory_id, factory_name, line_id, line_name, target_oee
+
+    HAVING COUNT(*) FILTER (WHERE win_bucket='RECENT') > 0
+),
+-- Reuse the exact same scope for downtime, including product and shift.
+recent_events AS (
+    SELECT d.* FROM fact_downtime_events d
+    JOIN scoped_runs r ON d.run_id=r.run_id
+    WHERE r.win_bucket='RECENT' AND d.is_planned=0
 ),
 recent_dt AS (
-    SELECT
-        d.line_id,
-        SUM(CASE WHEN d.is_planned = 0 THEN d.duration_minutes ELSE 0 END) AS recent_unplanned_min,
-        SUM(CASE WHEN d.is_planned = 0 THEN 1 ELSE 0 END) AS recent_unplanned_events,
-        ROUND(
-            SUM(CASE WHEN d.is_planned = 0 THEN d.duration_minutes ELSE 0 END)
-            / NULLIF(SUM(CASE WHEN d.is_planned = 0 THEN 1 ELSE 0 END), 0),
-            1
-        ) AS recent_mttr_min
-    FROM fact_downtime_events d
-    WHERE d.event_date BETWEEN :recent_start AND :date_end
-    GROUP BY d.line_id
+    SELECT line_id, SUM(duration_minutes) AS recent_unplanned_min,
+           AVG(duration_minutes) FILTER (WHERE downtime_category='Equipment') AS recent_mttr_min
+    FROM recent_events GROUP BY line_id
 ),
 recent_top_reason AS (
     SELECT
@@ -77,9 +78,7 @@ recent_top_reason AS (
             PARTITION BY d.line_id
             ORDER BY SUM(d.duration_minutes) DESC, d.reason_code ASC
         ) AS rn
-    FROM fact_downtime_events d
-    WHERE d.event_date BETWEEN :recent_start AND :date_end
-      AND d.is_planned = 0
+    FROM recent_events d
     GROUP BY d.line_id, d.reason_code, d.reason_label, d.equipment_id
 ),
 scored AS (
@@ -98,39 +97,39 @@ scored AS (
         ROUND(lc.recent_night_oee, 4) AS recent_night_oee,
         ROUND((lc.recent_day_oee - lc.recent_night_oee) * 100.0, 2) AS shift_gap_pp,
         ROUND(lc.recent_avg_dt_shift, 1) AS recent_avg_dt_shift,
-        COALESCE(rd.recent_mttr_min, 0.0) AS recent_mttr_min,
+        ROUND(rd.recent_mttr_min, 1) AS recent_mttr_min,
         COALESCE(rd.recent_unplanned_min, 0.0) AS recent_unplanned_min,
         COALESCE(rtr.reason_code, 'NONE') AS top_reason_code,
         COALESCE(rtr.reason_label, '无') AS top_reason_label,
         COALESCE(rtr.equipment_id, 'NONE') AS top_equipment_id,
-        CASE
-            WHEN (lc.recent_oee - lc.baseline_oee) * 100.0 <= -6.0 THEN 'CRITICAL'
-            WHEN (lc.recent_day_oee - lc.recent_night_oee) * 100.0 >= 8.0 THEN 'CRITICAL'
-            WHEN COALESCE(rd.recent_mttr_min, 0.0) >= 26.0 THEN 'CRITICAL'
-            WHEN (lc.recent_oee - lc.baseline_oee) * 100.0 <= -3.5
-                 OR COALESCE(rd.recent_mttr_min, 0.0) >= 22.0
-                 OR (lc.recent_day_oee - lc.recent_night_oee) * 100.0 >= 5.0 THEN 'WARNING'
-            ELSE 'NORMAL'
-        END AS severity,
-        -- 优先识别最具指向性的根因模式（班次断层 -> 高 MTTR 长停机 -> 全班次 OEE 骤降），便于下游排障路由
-        CASE
-            WHEN (lc.recent_day_oee - lc.recent_night_oee) * 100.0 >= 8.0 THEN 'NIGHT_SHIFT_GAP'
-            WHEN COALESCE(rd.recent_mttr_min, 0.0) >= 26.0 THEN 'HIGH_MTTR_BREAKDOWN'
-            WHEN (lc.recent_oee - lc.baseline_oee) * 100.0 <= -6.0 THEN 'OEE_SUDDEN_DROP'
-            WHEN (lc.recent_oee - lc.baseline_oee) * 100.0 <= -3.5 THEN 'OEE_DRIFT'
-            ELSE 'STABLE'
-        END AS anomaly_type
+        -- Thresholds are evaluated before display rounding. NULL means not comparable.
+        CASE WHEN (lc.recent_day_oee-lc.recent_night_oee)*100 >= 8 THEN 2
+             WHEN (lc.recent_day_oee-lc.recent_night_oee)*100 >= 5 THEN 1 ELSE 0 END AS gap_level,
+        CASE WHEN rd.recent_mttr_min >= 26 THEN 2
+             WHEN rd.recent_mttr_min >= 22 THEN 1 ELSE 0 END AS repair_level,
+        CASE WHEN (lc.recent_oee-lc.baseline_oee)*100 <= -6 THEN 2
+             WHEN (lc.recent_oee-lc.baseline_oee)*100 <= -3.5 THEN 1 ELSE 0 END AS drop_level
     FROM line_compare lc
     LEFT JOIN recent_dt rd ON lc.line_id = rd.line_id
     LEFT JOIN recent_top_reason rtr ON lc.line_id = rtr.line_id AND rtr.rn = 1
+),
+levels AS (
+    SELECT *, MAX(gap_level,repair_level,drop_level) AS level FROM scored
+),
+classified AS (
+    SELECT *, CASE level WHEN 2 THEN 'CRITICAL' WHEN 1 THEN 'WARNING' ELSE 'NORMAL' END AS severity,
+           CASE WHEN level=0 THEN 'STABLE'
+                WHEN gap_level=level THEN 'NIGHT_SHIFT_GAP'
+                WHEN repair_level=level THEN 'HIGH_MTTR_BREAKDOWN'
+                WHEN level=2 THEN 'OEE_SUDDEN_DROP' ELSE 'OEE_DRIFT' END AS anomaly_type
+    FROM levels
 )
-SELECT
-    *,
+SELECT *,
     RANK() OVER (
         ORDER BY
             CASE severity WHEN 'CRITICAL' THEN 0 WHEN 'WARNING' THEN 1 ELSE 2 END ASC,
             oee_drop_pp ASC,
             recent_mttr_min DESC
     ) AS alert_rank
-FROM scored
+FROM classified
 ORDER BY alert_rank ASC, line_id ASC;

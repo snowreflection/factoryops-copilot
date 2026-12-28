@@ -2,30 +2,24 @@
 doc_id: SOP-07
 title: 制造数字化核心指标口径规范（OEE / FPY / MTBF / MTTR / 帕累托）(模拟 SOP)
 category: Governance
-tags: OEE, FPY, MTBF, MTTR, KPI, 指标口径, 可用率, 性能率, 良品率, 帕累托, 加权聚合, SEMI E10, ISO 22400
+tags: OEE, FPY, MTBF, MTTR, KPI, 指标口径, 可用率, 性能率, 良品率, 帕累托, 加权聚合
 ---
 
 # SOP-07：制造数字化核心指标口径规范（OEE / FPY / MTBF / MTTR）
 
-> **模拟工厂标准作业指导书（Simulated SOP）**：本文档仅用于 FactoryOps Copilot 制造数字化演示与 Agent 检索测试，口径参考 SEMI E10 与 ISO 22400 国际制造标准。
+> **模拟工厂报表约定**。仅用于本地演示，不代表企业制度或认证口径。
 
-## 1. OEE 及其三要素加权守恒口径（核心红线）
-- **严禁直接对班次 OEE 求算术平均（`AVG(oee)`）！** 跨产线、跨日期或跨班次汇总时，必须先分别汇总分子与分母，再做比率计算：
-  - **可用率 Availability (A)** = `SUM(operating_minutes) / SUM(planned_minutes)`，其中 `operating_minutes = planned_minutes - downtime_minutes`。
-  - **性能率 Performance (P)** = `SUM(ideal_cycle_sec * total_units / 60.0) / SUM(operating_minutes)`。
-  - **良品率 Quality / FPY (Q)** = `SUM(good_units) / SUM(total_units)`。
-  - **综合设备效率 OEE** = `SUM(ideal_cycle_sec * good_units / 60.0) / SUM(planned_minutes)`。
-- **数学守恒校验**：在任意工厂、产线、班次、产品及日期切片下，上述加权公式严格满足 `OEE = Availability × Performance × Quality`（因中间项 `operating_minutes` 与 `total_units` 在分子分母中精确约分，仅存在小数点四舍五入误差 < 0.002）。
-- 行业参考标杆：电子制造 SMT 产线世界级 OEE 通常 ≥ 85%，本模拟工厂各线目标设定为 82%–85%。
+## 1. OEE 及其三要素
+- A 可用率 = 运行分钟合计 / 计划分钟合计。计划时间包含本例的换线时间，运行时间扣除所有停机。
+- P 性能率 = 理想总产出分钟 / 运行分钟合计。每班理想总产出分钟为理想节拍秒数乘产量再除以 60。
+- Q 时间加权质量率 = SUM(ideal_cycle_sec * good_units) / SUM(ideal_cycle_sec * total_units)。
+- OEE = A × P × Q = 理想良品分钟 / 计划分钟合计。先跨班次求和再相除，最后才舍入。多种节拍时不能直接用计件 FPY 替代 Q。
 
-## 2. 设备可靠性指标：MTBF 与 MTTR
-- **MTBF（平均无故障运行时间，Mean Time Between Failures）**：
-  - 口径：`SUM(operating_minutes) / COUNT(unplanned_downtime_events)`（单位：分钟）。
-  - 含义：衡量设备稳定运行能力，数值越高说明设备越不易停机；仅统计非计划停机（`is_planned = 0`），不计入计划换线（`CHANGEOVER`）。
-- **MTTR（平均修复时长，Mean Time To Repair）**：
-  - 口径：`SUM(unplanned_downtime_minutes) / COUNT(unplanned_downtime_events)`（单位：分钟）。
-  - 含义：衡量维修团队与备件体系的快速恢复能力，数值越低越好；MTTR 异常偏高（如 ≥ 24–30 分钟）提示存在复杂机电故障、备件缺货或排障 SOP 缺失。
+## 2. 设备故障与非计划停机
+- 仅把非计划且类别为 Equipment 的事件当作一次设备故障。MTTR 以这些事件的平均停机分钟近似修复时长，MTBF 用运行分钟合计除以故障次数估算。没有故障时两项均不可计算。
+- 全部非计划停机含物料等待和工艺处置。按设备排名先按设备汇总，区分维修平均时长和全部非计划停机均时，并展示样本数。
 
-## 3. 质量指标与 80/20 帕累托分析口径
-- **直通良率 FPY（First Pass Yield）**：`good_units / total_units`，报废与返工均计为不良损失。
-- **80/20 帕累托法则（Pareto Principle）**：按非计划停机总时长或缺陷数量降序排列，使用累计占比窗口函数 `SUM(x) OVER (ORDER BY x DESC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) / SUM(x) OVER ()`，优先聚焦累计占比前 80% 的少数关键原因（Vital Few）。
+## 3. FPY、报废成本与帕累托
+- FPY 直通率 = SUM(good_units) / SUM(total_units)。返工与报废均计入首次不良。
+- 先按班次得到整数报废件数，再按缺陷数量比例累计分摊，乘产品标准成本。该金额是模拟损失。
+- 停机帕累托按原因累计分钟降序、原因码升序，累计占比描述范围内的时间构成，不证明因果。

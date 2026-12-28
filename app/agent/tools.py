@@ -1,7 +1,7 @@
 """Standardized OpenAI-compatible ToolRegistry shared by offline & LLM planners.
 
 Every tool operates strictly read-only:
-- 4 BI tools execute whitelisted parameterized `.sql` files via `QueryCatalog`.
+- 5 BI tools execute whitelisted parameterized `.sql` files via `QueryCatalog`.
 - 1 KB tool searches SQLite FTS5 SOP sections via `search_sop`.
 - 1 SQL sandbox tool executes user/LLM ad-hoc SQL through `SafeSqlRunner`.
 """
@@ -29,12 +29,10 @@ class ToolRegistry:
             progress_steps=settings.sql_timeout_steps,
         )
         self._tool_specs: list[dict[str, Any]] = self._build_tool_specs()
-        self._spec_by_name: dict[str, dict[str, Any]] = {
-            spec["name"]: spec for spec in self._tool_specs
-        }
+        self._spec_by_name: dict[str, dict[str, Any]] = {spec["name"]: spec for spec in self._tool_specs}
 
     def _build_tool_specs(self) -> list[dict[str, Any]]:
-        return [
+        specs = [
             {
                 "name": "query_kpi_summary",
                 "zh_title": "查询核心制造 KPI 总览",
@@ -52,11 +50,27 @@ class ToolRegistry:
                         "parameters": {
                             "type": "object",
                             "properties": {
-                                "date_start": {"type": "string", "description": "Inclusive start date YYYY-MM-DD"},
-                                "date_end": {"type": "string", "description": "Inclusive end date YYYY-MM-DD"},
-                                "factory_id": {"type": "string", "description": "Optional factory ID: PLT-SZ, PLT-WX, PLT-CD"},
-                                "line_id": {"type": "string", "description": "Optional line ID e.g. L-SZ-02, L-WX-01, L-CD-03"},
-                                "shift_code": {"type": "string", "enum": ["DAY", "NIGHT"], "description": "Optional shift filter"},
+                                "date_start": {
+                                    "type": "string",
+                                    "description": "Inclusive start date YYYY-MM-DD",
+                                },
+                                "date_end": {
+                                    "type": "string",
+                                    "description": "Inclusive end date YYYY-MM-DD",
+                                },
+                                "factory_id": {
+                                    "type": "string",
+                                    "description": "Optional factory ID: PLT-SZ, PLT-WX, PLT-CD",
+                                },
+                                "line_id": {
+                                    "type": "string",
+                                    "description": "Optional line ID e.g. L-SZ-02, L-WX-01, L-CD-03",
+                                },
+                                "shift_code": {
+                                    "type": "string",
+                                    "enum": ["DAY", "NIGHT"],
+                                    "description": "Optional shift filter",
+                                },
                                 "product_id": {"type": "string", "description": "Optional product ID"},
                             },
                             "required": [],
@@ -84,7 +98,7 @@ class ToolRegistry:
                                 "recent_days": {
                                     "type": "integer",
                                     "default": 14,
-                                    "description": "Length of recent comparison window in days (default 14, range 3-45)",
+                                    "description": "Length of recent comparison window in days (default 14, range 1-90)",
                                 },
                                 "factory_id": {"type": "string", "description": "Optional factory filter"},
                                 "line_id": {"type": "string", "description": "Optional line filter"},
@@ -98,7 +112,7 @@ class ToolRegistry:
             {
                 "name": "analyze_downtime_pareto",
                 "zh_title": "停机原因 80/20 帕累托分析",
-                "zh_description": "按停机时长降序计算各故障原因占比、累计占比、均次维修时长及首要贡献设备。",
+                "zh_description": "按停机时长降序计算各故障原因占比、累计占比、平均停机时长及首要贡献设备。",
                 "kind": "sql",
                 "sql_id": "downtime_pareto",
                 "openai_schema": {
@@ -211,7 +225,10 @@ class ToolRegistry:
                         "parameters": {
                             "type": "object",
                             "properties": {
-                                "sql": {"type": "string", "description": "Read-only SELECT or WITH SQL query"},
+                                "sql": {
+                                    "type": "string",
+                                    "description": "Read-only SELECT or WITH SQL query",
+                                },
                             },
                             "required": ["sql"],
                         },
@@ -219,6 +236,49 @@ class ToolRegistry:
                 },
             },
         ]
+
+        common = specs[0]["openai_schema"]["function"]["parameters"]
+        specs[1]["openai_schema"]["function"]["parameters"]["properties"].update(common["properties"])
+        name = "rank_equipment_reliability"
+        specs.append(
+            {
+                "name": name,
+                "kind": "sql",
+                "sql_id": "equipment_reliability",
+                "zh_title": "设备维修时长排名",
+                "zh_description": "按设备排名，区分故障修复和全部非计划停机。",
+                "openai_schema": {
+                    "type": "function",
+                    "function": {
+                        "name": name,
+                        "parameters": common,
+                        "description": "Rank machines by Equipment repair MTTR and separately by all unplanned stops.",
+                    },
+                },
+            }
+        )
+        specs.append(
+            {
+                "name": "lookup_event",
+                "kind": "sql",
+                "sql_id": "drilldown_events",
+                "zh_title": "工单核对",
+                "zh_description": "按事件编号核对单条停机工单。",
+                "openai_schema": {
+                    "type": "function",
+                    "function": {
+                        "name": "lookup_event",
+                        "description": "Look up one downtime event in scope.",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {**common["properties"], "event_id": {"type": "string"}},
+                            "required": ["event_id"],
+                        },
+                    },
+                },
+            }
+        )
+        return specs
 
     def list_tools(self) -> list[dict[str, Any]]:
         """Return full tool metadata + OpenAI JSON Schema for UI & API inspection."""
@@ -250,20 +310,12 @@ class ToolRegistry:
 
         t0 = time.perf_counter()
         try:
-            if tool_name == "query_kpi_summary":
-                res = self.catalog.run_named_query("kpi_overview", args, include_explain=False)
-                return self._ok_sql_result(tool_name, res)
-
-            if tool_name == "detect_line_anomalies":
-                res = self.catalog.run_named_query("anomaly_detection", args, include_explain=False)
-                return self._ok_sql_result(tool_name, res)
-
-            if tool_name == "analyze_downtime_pareto":
-                res = self.catalog.run_named_query("downtime_pareto", args, include_explain=False)
-                return self._ok_sql_result(tool_name, res)
-
-            if tool_name == "analyze_quality_defects":
-                res = self.catalog.run_named_query("quality_defects_breakdown", args, include_explain=False)
+            if spec["kind"] == "sql" and tool_name != "run_safe_readonly_sql":
+                if tool_name == "lookup_event":
+                    if not args.get("event_id"):
+                        raise ValueError("缺少事件编号")
+                    args["limit"] = 1
+                res = self.catalog.run_named_query(spec["sql_id"], args, include_explain=False)
                 return self._ok_sql_result(tool_name, res)
 
             if tool_name == "search_sop_kb":

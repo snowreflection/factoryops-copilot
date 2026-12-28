@@ -34,6 +34,7 @@ WHERE d.event_date BETWEEN :date_start AND :date_end
   AND (:line_id IS NULL OR l.line_id = :line_id)
   AND (:shift_code IS NULL OR d.shift_code = :shift_code)
   AND (:product_id IS NULL OR p.product_id = :product_id)
+  AND (:event_id IS NULL OR d.event_id = :event_id)
   AND (:reason_code IS NULL OR d.reason_code = :reason_code)
 ORDER BY d.event_date DESC, d.duration_minutes DESC, d.event_id DESC
 LIMIT :limit;

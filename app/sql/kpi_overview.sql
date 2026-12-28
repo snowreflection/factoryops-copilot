@@ -1,6 +1,6 @@
 -- =============================================================================
 -- Query ID: kpi_overview
--- Title: 核心制造 KPI 总览（加权 OEE / 可用率 / 性能率 / 良品率 FPY / MTBF / MTTR 及环比）
+-- Title: 核心制造 KPI 总览（加权 OEE / 可用率 / 性能率 / 时间质量率 Q / 计件 FPY / MTBF / MTTR 及环比）
 -- Techniques: Multi-table JOIN, CTE, Conditional Aggregation, Weighted Ratio Rollup
 -- =============================================================================
 -- 说明：OEE 不能对班次 OEE 简单算术平均，必须先汇总分子分母再做比率计算，
@@ -58,7 +58,9 @@ dt_agg AS (
         fr.period_bucket,
         SUM(CASE WHEN d.is_planned = 0 THEN d.duration_minutes ELSE 0 END) AS unplanned_dt_min,
         SUM(CASE WHEN d.is_planned = 0 THEN 1 ELSE 0 END) AS unplanned_events,
-        COUNT(*) AS total_dt_events
+        -- Only simulated equipment faults represent repair work. Material/process losses still count in OEE.
+        COUNT(*) FILTER (WHERE d.is_planned=0 AND d.downtime_category='Equipment') AS failures,
+        SUM(d.duration_minutes) FILTER (WHERE d.is_planned=0 AND d.downtime_category='Equipment') AS repair_min
     FROM fact_downtime_events d
     JOIN filtered_runs fr ON d.run_id = fr.run_id
     WHERE fr.period_bucket IS NOT NULL
@@ -88,12 +90,15 @@ SELECT
     ra.rework_units,
     COALESCE(qa.total_defect_qty, 0) AS total_defect_qty,
     COALESCE(qa.total_scrap_cost, 0.0) AS total_scrap_cost,
-    ROUND(ra.total_operating_min / NULLIF(ra.total_planned_min, 0), 4) AS availability,
-    ROUND(ra.ideal_total_min / NULLIF(ra.total_operating_min, 0), 4) AS performance,
+    COALESCE(da.failures, 0) AS equipment_failures,
+    -- Q must weight pieces by their own ideal cycle. FPY remains a separate piece ratio.
+    ra.ideal_good_min / NULLIF(ra.ideal_total_min, 0) AS quality_oee,
+    ra.total_operating_min / NULLIF(ra.total_planned_min, 0) AS availability,
+    ra.ideal_total_min / NULLIF(ra.total_operating_min, 0) AS performance,
     ROUND(CAST(ra.good_units AS REAL) / NULLIF(ra.total_units, 0), 4) AS quality_fpy,
-    ROUND(ra.ideal_good_min / NULLIF(ra.total_planned_min, 0), 4) AS oee,
-    ROUND(ra.total_operating_min / NULLIF(COALESCE(da.unplanned_events, 0), 0), 1) AS mtbf_min,
-    ROUND(COALESCE(da.unplanned_dt_min, 0) / NULLIF(COALESCE(da.unplanned_events, 0), 0), 1) AS mttr_min
+    ra.ideal_good_min / NULLIF(ra.total_planned_min, 0) AS oee,
+    ROUND(ra.total_operating_min / NULLIF(da.failures, 0), 1) AS mtbf_min,
+    ROUND(da.repair_min / NULLIF(da.failures, 0), 1) AS mttr_min
 FROM run_agg ra
 LEFT JOIN dt_agg da ON ra.period_bucket = da.period_bucket
 LEFT JOIN defect_agg qa ON ra.period_bucket = qa.period_bucket

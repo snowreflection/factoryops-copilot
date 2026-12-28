@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 
 import pytest
 from playwright.sync_api import sync_playwright
+from scripts.browser import launch_browser
 
 from app.config import PROJECT_ROOT
 
@@ -36,7 +37,7 @@ def test_desktop_full_bi_agent_sql_e2e_flow(live_server_url: str) -> None:
     external_requests: list[str] = []
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = launch_browser(p)
         context = browser.new_context(viewport={"width": 1440, "height": 900})
         page = context.new_page()
 
@@ -66,12 +67,17 @@ def test_desktop_full_bi_agent_sql_e2e_flow(live_server_url: str) -> None:
             timeout=10000,
         )
         oee_before = page.locator("#kpi-oee-val").inner_text()
-        assert "%" in oee_before
+        assert oee_before == "83.8%"
         body_text = page.locator("body").inner_text()
         assert "NaN" not in body_text and "undefined" not in body_text
 
         # Verify all 4 chart SVGs have non-zero rendered bounding boxes
-        for chart_id in ("#chart-oee-trend", "#chart-line-ranking", "#chart-downtime-pareto", "#chart-shift-heatmap"):
+        for chart_id in (
+            "#chart-oee-trend",
+            "#chart-line-ranking",
+            "#chart-downtime-pareto",
+            "#chart-shift-heatmap",
+        ):
             box = page.locator(f"{chart_id} svg").bounding_box()
             assert box is not None and box["width"] >= 200 and box["height"] >= 120, (
                 f"Chart {chart_id} SVG not rendered cleanly: {box}"
@@ -92,6 +98,16 @@ def test_desktop_full_bi_agent_sql_e2e_flow(live_server_url: str) -> None:
         page.locator("#chart-line-ranking svg g[data-line-id='L-SZ-02']").click()
         page.wait_for_timeout(500)
         assert page.locator(".filter-chip", has_text="L-SZ-02").count() == 1
+
+        assert page.locator("#kpi-oee-val").inner_text() == "77.7%"
+        page.locator("#filter-product").select_option("PRD-PSU-3K")
+        page.wait_for_function("() => document.querySelector('#kpi-oee-breakdown').textContent === '无数据'")
+        for field in ("kpi-oee-val", "kpi-fpy-sub", "kpi-dt-sub", "kpi-mtbf-sub", "kpi-alerts-val"):
+            assert page.locator("#" + field).inner_text() == "--"
+        assert page.locator("#kpi-oee-delta").inner_text() == "无数据"
+        assert page.locator(".btn-diagnose").count() == 0
+        page.locator("#filter-product").select_option("")
+        page.wait_for_function("() => document.querySelector('#kpi-oee-val').textContent === '77.7%'")
 
         # Click a Pareto bar to cross-filter drilldown events
         page.locator("#chart-downtime-pareto svg g[data-reason-code='THERMAL_DRIFT']").click()
@@ -127,7 +143,12 @@ def test_desktop_full_bi_agent_sql_e2e_flow(live_server_url: str) -> None:
         page.wait_for_selector("#view-dashboard.is-active", timeout=5000)
         page.locator("#subtab-anomalies").click()
         page.wait_for_selector("#drilldown-table-container .btn-diagnose", timeout=5000)
-        page.locator("#drilldown-table-container .btn-diagnose").first.click()
+        with page.expect_response("**/api/agent/ask") as response:
+            page.locator("#drilldown-table-container .btn-diagnose").first.click()
+        trace = response.value.json()["steps"]
+        assert trace[0]["tool_name"] == "detect_line_anomalies"
+        assert trace[0]["arguments"]["recent_start"] == "2026-11-28"
+        assert trace[1]["arguments"]["date_start"] == trace[0]["arguments"]["recent_start"]
         page.wait_for_selector("#view-agent.is-active", timeout=5000)
 
         page.wait_for_function(
@@ -137,10 +158,20 @@ def test_desktop_full_bi_agent_sql_e2e_flow(live_server_url: str) -> None:
         msg_text = page.locator("#agent-messages").inner_text()
         trace_text = page.locator("#inspector-panel-trace").inner_text()
         assert "[SQL#1]" in msg_text and "[SOP#1]" in msg_text
-        assert "detect_line_anomalies" in trace_text or "analyze_quality_defects" in trace_text
+        assert "detect_line_anomalies" in trace_text and "analyze_quality_defects" in trace_text
         assert "analyze_downtime_pareto" in trace_text
         assert "search_sop_kb" in trace_text
         assert page.locator("#inspector-panel-trace .citation-card").count() >= 3
+
+        # Exercise the actual event button, including the selected work order, not a guessed intent.
+        page.locator("#tab-dashboard").click()
+        page.locator("#subtab-events").click()
+        with page.expect_response("**/api/agent/ask") as response:
+            page.locator(".btn-diagnose").first.click()
+        event = response.value.json()
+        assert event["steps"][0]["tool_name"] == "lookup_event"
+        selected = event["steps"][0]["arguments"]["event_id"]
+        assert selected and event["steps"][0]["preview_rows"][0]["event_id"] == selected
 
         # 6. Test SQL Sandbox View: Valid SELECT + EXPLAIN + Blocked DELETE Demo
         page.locator("#tab-sql").click()
@@ -182,7 +213,7 @@ def test_mobile_architecture_html_zero_overflow_offline_and_interactive() -> Non
     external_requests: list[str] = []
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = launch_browser(p)
         context = browser.new_context(viewport={"width": 390, "height": 844})
         page = context.new_page()
 
@@ -221,6 +252,17 @@ def test_mobile_architecture_html_zero_overflow_offline_and_interactive() -> Non
                 f"Inline SVG #{i} failed to render cleanly: {box}"
             )
 
+        for width in [320, 360, 430, 390]:
+            page.set_viewport_size({"width": width, "height": 844})
+            assert page.evaluate("""() => document.documentElement.scrollWidth <= innerWidth &&
+                [...document.querySelectorAll('pre,svg')].every(e => e.scrollWidth <= e.clientWidth
+                && e.clientWidth <= e.parentElement.clientWidth) &&
+                [...document.querySelectorAll('svg text')].every(t => {
+                    const el=t.getBoundingClientRect(), frame=t.ownerSVGElement.getBoundingClientRect();
+                    return parseFloat(getComputedStyle(t).fontSize)*t.getScreenCTM().a >= 14 &&
+                        el.left>=frame.left && el.right<=frame.right;
+                })"""), f"Unusable diagram or SQL at width {width}"
+
         # 3. Simulated-data disclosure, 3-project matrix & 12 Q&A accordions
         full_text = page.locator("body").inner_text()
         assert ("模拟" in full_text or "SIMULATED" in full_text.upper()) and "20261228" in full_text
@@ -251,6 +293,8 @@ def test_mobile_architecture_html_zero_overflow_offline_and_interactive() -> Non
 
         browser.close()
 
-    assert external_requests == [], f"External requests found in offline architecture.html: {external_requests}"
+    assert external_requests == [], (
+        f"External requests found in offline architecture.html: {external_requests}"
+    )
     assert console_errors == [], f"Console errors in architecture.html: {console_errors}"
     assert page_errors == [], f"Page errors in architecture.html: {page_errors}"

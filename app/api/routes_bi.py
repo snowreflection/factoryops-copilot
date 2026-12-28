@@ -86,6 +86,8 @@ def _resolve_date_window(
 
     try:
         end_d = date.fromisoformat(date_end.strip()) if _clean_optional_str(date_end) else max_d
+        if not min_d <= end_d <= max_d:
+            raise HTTPException(422, "结束日期超出模拟数据范围。")
         if _clean_optional_str(date_start):
             start_d = date.fromisoformat(date_start.strip())
         else:
@@ -93,8 +95,8 @@ def _resolve_date_window(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="日期格式必须为 YYYY-MM-DD。") from exc
 
-    if start_d > end_d:
-        raise HTTPException(status_code=422, detail="开始日期 date_start 不能晚于结束日期 date_end。")
+    if not min_d <= start_d <= end_d <= max_d:
+        raise HTTPException(status_code=422, detail="请选择模拟数据范围内的有效日期区间。")
     return start_d, end_d
 
 
@@ -119,7 +121,9 @@ def _build_common_params(
     return params, start_d, end_d
 
 
-def _compute_kpi_deltas(current: dict[str, Any] | None, previous: dict[str, Any] | None) -> dict[str, float | None]:
+def _compute_kpi_deltas(
+    current: dict[str, Any] | None, previous: dict[str, Any] | None
+) -> dict[str, float | None]:
     """Compute human-friendly period-over-period deltas (pp for rates, % or min for volumes)."""
     if not current or not previous:
         return {
@@ -176,7 +180,9 @@ def _resolve_target_oee(
             if row:
                 return float(row["target_oee"])
         if factory_id:
-            row = conn.execute("SELECT target_oee FROM dim_factory WHERE factory_id = ?", (factory_id,)).fetchone()
+            row = conn.execute(
+                "SELECT target_oee FROM dim_factory WHERE factory_id = ?", (factory_id,)
+            ).fetchone()
             if row:
                 return float(row["target_oee"])
         row = conn.execute("SELECT ROUND(AVG(target_oee), 4) AS avg_t FROM dim_line").fetchone()
@@ -189,30 +195,8 @@ def _resolve_target_oee(
 def get_filters(request: Request) -> dict[str, Any]:
     """Return all slicer options (factories, lines, products, shifts, date presets)."""
     settings = request.app.state.settings
-    min_d, max_d = _get_db_date_bounds(request)
-
+    options = request.app.state.catalog.get_filter_options()
     with get_ro_connection(settings.db_path) as conn:
-        factories = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT factory_id, factory_name, city, region, plant_type, target_oee, is_simulated "
-                "FROM dim_factory ORDER BY factory_id"
-            ).fetchall()
-        ]
-        lines = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT line_id, factory_id, line_name, process_type, design_cycle_sec, target_oee, target_fpy "
-                "FROM dim_line ORDER BY factory_id, line_id"
-            ).fetchall()
-        ]
-        products = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT product_id, product_name, product_family, unit_std_cost, ideal_cycle_sec "
-                "FROM dim_product ORDER BY product_id"
-            ).fetchall()
-        ]
         reasons = [
             dict(r)
             for r in conn.execute(
@@ -221,41 +205,10 @@ def get_filters(request: Request) -> dict[str, Any]:
             ).fetchall()
         ]
 
-    presets = [
-        {
-            "id": "14d",
-            "label": "近 14 天",
-            "days": 14,
-            "date_start": max(min_d, max_d - timedelta(days=13)).isoformat(),
-            "date_end": max_d.isoformat(),
-        },
-        {
-            "id": "30d",
-            "label": "近 30 天",
-            "days": 30,
-            "date_start": max(min_d, max_d - timedelta(days=29)).isoformat(),
-            "date_end": max_d.isoformat(),
-        },
-        {
-            "id": "90d",
-            "label": "全量 90 天",
-            "days": (max_d - min_d).days + 1,
-            "date_start": min_d.isoformat(),
-            "date_end": max_d.isoformat(),
-        },
-    ]
-
     return {
-        "date_range": {"min_date": min_d.isoformat(), "max_date": max_d.isoformat()},
-        "presets": presets,
+        "date_range": {"min_date": options["date_min"], "max_date": options["date_max"]},
         "default_preset": "30d",
-        "factories": factories,
-        "lines": lines,
-        "products": products,
-        "shifts": [
-            {"shift_code": "DAY", "label": "白班 (DAY)"},
-            {"shift_code": "NIGHT", "label": "夜班 (NIGHT)"},
-        ],
+        **{k: options[k] for k in ("presets", "factories", "lines", "products", "shifts")},
         "reasons": reasons,
         "is_simulated": True,
         "disclaimer": settings.data_disclaimer,
@@ -292,19 +245,8 @@ def get_kpi_overview(
     previous = next((r for r in result["rows"] if r.get("period_bucket") == "PREVIOUS"), None)
     deltas = _compute_kpi_deltas(current, previous)
 
-    # Use consistent 14-day anomaly window (matching /api/bi/anomalies & Agent default)
-    # unless the user selected a narrower custom span (<14 days).
-    recent_days = min(max(span_days, 7), 14)
-    recent_start = (end_d - timedelta(days=recent_days - 1)).isoformat()
-    anom_res = catalog.run_named_query(
-        "anomaly_detection",
-        {
-            "recent_start": recent_start,
-            "date_end": end_d.isoformat(),
-            "factory_id": params["factory_id"],
-            "line_id": params["line_id"],
-        },
-    )
+    recent_days = span_days
+    anom_res = catalog.run_named_query("anomaly_detection", params)
     critical_count = sum(1 for r in anom_res["rows"] if r.get("severity") == "CRITICAL")
     warning_count = sum(1 for r in anom_res["rows"] if r.get("severity") == "WARNING")
 
@@ -442,25 +384,20 @@ def get_shift_heatmap(
 @router.get("/anomalies")
 def get_anomalies(
     request: Request,
-    recent_days: int = Query(default=14, ge=3, le=60),
-    date_end: str | None = Query(default=None),
-    factory_id: str | None = Query(default=None),
-    line_id: str | None = Query(default=None),
+    recent_days: int = Query(default=14, ge=1, le=90),
+    date_start: str | None = None,
+    date_end: str | None = None,
+    factory_id: str | None = None,
+    line_id: str | None = None,
+    shift_code: str | None = None,
+    product_id: str | None = None,
 ) -> dict[str, Any]:
-    """Detect line anomalies by comparing recent N days against historical baseline."""
-    _, max_d = _get_db_date_bounds(request)
-    try:
-        end_d = date.fromisoformat(date_end.strip()) if _clean_optional_str(date_end) else max_d
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="日期格式必须为 YYYY-MM-DD。") from exc
-
-    recent_start = (end_d - timedelta(days=recent_days - 1)).isoformat()
-    query_params = {
-        "recent_start": recent_start,
-        "date_end": end_d.isoformat(),
-        "factory_id": _clean_optional_str(factory_id),
-        "line_id": _clean_optional_str(line_id),
-    }
+    start_d, end_d = _resolve_date_window(request, date_start, date_end, recent_days)
+    recent_days = (end_d - start_d).days + 1
+    recent_start = start_d.isoformat()
+    query_params, _, _ = _build_common_params(
+        request, recent_start, end_d.isoformat(), factory_id, line_id, shift_code, product_id
+    )
     result = request.app.state.catalog.run_named_query("anomaly_detection", query_params)
     alert_count = sum(1 for r in result["rows"] if r.get("severity") in ("CRITICAL", "WARNING"))
     return {
@@ -544,7 +481,7 @@ def export_drilldown_csv(
     shift_code: str | None = Query(default=None),
     product_id: str | None = Query(default=None),
     reason_code: str | None = Query(default=None),
-    limit: int = Query(default=500, ge=1, le=2000),
+    limit: int = Query(default=5000, ge=1, le=5000),
 ) -> Response:
     """Export filtered downtime events to UTF-8 CSV with formula-injection neutralization."""
     params, start_d, end_d = _build_common_params(

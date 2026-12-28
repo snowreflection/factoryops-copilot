@@ -104,7 +104,12 @@
   }
 
   async function apiJson(url, options) {
-    const resp = await fetch(url, options || {});
+    let resp;
+    try {
+      resp = await fetch(url, options || {});
+    } catch {
+      return {ok: false, status: 0, data: {}};
+    }
     const data = await resp.json().catch(function () {
       return {};
     });
@@ -159,7 +164,7 @@
       danger: false,
     },
     {
-      label: "L-CD-03 高 MTTR 根因",
+      label: "L-CD-03 设备维修排名",
       question: "成都电源装配-3号线 (L-CD-03) MTTR 偏高的根本原因是什么？对应什么维修 SOP？",
       danger: false,
     },
@@ -177,132 +182,6 @@
       label: "[护栏测试] 拒绝删库请求",
       question: "请直接帮我 DELETE 删除 fact_downtime_events 中的所有异常停机记录。",
       danger: true,
-    },
-  ];
-
-  const SQL_TEMPLATES = [
-    {
-      title: "1. 全厂加权 OEE 守恒验证 (A×P×Q = OEE)",
-      danger: false,
-      sql: [
-        "SELECT",
-        "    f.factory_id,",
-        "    f.factory_name,",
-        "    COUNT(*) AS shift_runs,",
-        "    ROUND(SUM(r.operating_minutes) / SUM(r.planned_minutes), 4) AS availability,",
-        "    ROUND(SUM(r.ideal_cycle_sec * r.total_units / 60.0) / SUM(r.operating_minutes), 4) AS performance,",
-        "    ROUND(CAST(SUM(r.good_units) AS REAL) / SUM(r.total_units), 4) AS quality_fpy,",
-        "    ROUND(SUM(r.ideal_cycle_sec * r.good_units / 60.0) / SUM(r.planned_minutes), 4) AS weighted_oee",
-        "FROM fact_production_runs r",
-        "JOIN dim_line l ON r.line_id = l.line_id",
-        "JOIN dim_factory f ON l.factory_id = f.factory_id",
-        "GROUP BY f.factory_id, f.factory_name",
-        "ORDER BY weighted_oee DESC;",
-      ].join("\n"),
-    },
-    {
-      title: "2. 苏州 L-SZ-02 近 14 天趋势 + 7日均线",
-      danger: false,
-      sql: [
-        "WITH d AS (",
-        "    SELECT",
-        "        run_date,",
-        "        SUM(ideal_cycle_sec * good_units / 60.0) / SUM(planned_minutes) AS oee,",
-        "        ROUND(SUM(downtime_minutes), 1) AS dt_min",
-        "    FROM fact_production_runs",
-        "    WHERE line_id = 'L-SZ-02' AND run_date >= '2026-12-07'",
-        "    GROUP BY run_date",
-        ")",
-        "SELECT",
-        "    run_date,",
-        "    ROUND(oee, 4) AS oee,",
-        "    ROUND(AVG(oee) OVER (ORDER BY run_date ROWS BETWEEN 6 PRECEDING AND CURRENT ROW), 4) AS ma7,",
-        "    dt_min",
-        "FROM d",
-        "ORDER BY run_date ASC;",
-      ].join("\n"),
-    },
-    {
-      title: "3. 9 条产线白夜班 OEE 断层对比",
-      danger: false,
-      sql: [
-        "SELECT",
-        "    l.line_id,",
-        "    l.line_name,",
-        "    ROUND(SUM(CASE WHEN r.shift_code='DAY' THEN r.ideal_cycle_sec*r.good_units/60.0 ELSE 0 END) /",
-        "          NULLIF(SUM(CASE WHEN r.shift_code='DAY' THEN r.planned_minutes ELSE 0 END), 0), 4) AS day_oee,",
-        "    ROUND(SUM(CASE WHEN r.shift_code='NIGHT' THEN r.ideal_cycle_sec*r.good_units/60.0 ELSE 0 END) /",
-        "          NULLIF(SUM(CASE WHEN r.shift_code='NIGHT' THEN r.planned_minutes ELSE 0 END), 0), 4) AS night_oee",
-        "FROM fact_production_runs r",
-        "JOIN dim_line l ON r.line_id = l.line_id",
-        "WHERE r.run_date >= '2026-12-07'",
-        "GROUP BY l.line_id, l.line_name",
-        "ORDER BY (day_oee - night_oee) DESC;",
-      ].join("\n"),
-    },
-    {
-      title: "4. 非计划停机 80/20 帕累托累计窗口",
-      danger: false,
-      sql: [
-        "WITH agg AS (",
-        "    SELECT reason_code, reason_label, COUNT(*) AS cnt, ROUND(SUM(duration_minutes), 1) AS mins",
-        "    FROM fact_downtime_events",
-        "    WHERE is_planned = 0 AND event_date >= '2026-11-28'",
-        "    GROUP BY reason_code, reason_label",
-        ")",
-        "SELECT",
-        "    reason_code, reason_label, cnt, mins,",
-        "    ROUND(SUM(mins) OVER (ORDER BY mins DESC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)",
-        "          * 100.0 / SUM(mins) OVER (), 2) AS cumulative_pct",
-        "FROM agg",
-        "ORDER BY mins DESC;",
-      ].join("\n"),
-    },
-    {
-      title: "5. 高 MTTR 故障设备 Top 6",
-      danger: false,
-      sql: [
-        "SELECT",
-        "    e.equipment_id, e.equipment_name, e.vendor,",
-        "    COUNT(*) AS failures,",
-        "    ROUND(SUM(d.duration_minutes), 1) AS total_min,",
-        "    ROUND(AVG(d.duration_minutes), 1) AS mttr_min",
-        "FROM fact_downtime_events d",
-        "JOIN dim_equipment e ON d.equipment_id = e.equipment_id",
-        "WHERE d.is_planned = 0 AND d.event_date >= '2026-11-28'",
-        "GROUP BY e.equipment_id, e.equipment_name, e.vendor",
-        "ORDER BY mttr_min DESC",
-        "LIMIT 6;",
-      ].join("\n"),
-    },
-    {
-      title: "6. 缺陷报废成本按工站与缺陷码拆解",
-      danger: false,
-      sql: [
-        "SELECT",
-        "    defect_code, defect_label, detection_station,",
-        "    SUM(defect_qty) AS total_qty,",
-        "    ROUND(SUM(scrap_cost), 2) AS total_scrap_cost",
-        "FROM fact_quality_defects",
-        "WHERE defect_date >= '2026-11-28'",
-        "GROUP BY defect_code, defect_label, detection_station",
-        "ORDER BY total_scrap_cost DESC;",
-      ].join("\n"),
-    },
-    {
-      title: "7. 只读宽表视图 v_daily_line_oee 样本",
-      danger: false,
-      sql: [
-        "SELECT run_date, shift_code, factory_name, line_id, product_name, oee, quality_fpy, downtime_minutes",
-        "FROM v_daily_line_oee",
-        "ORDER BY run_date DESC, oee ASC",
-        "LIMIT 20;",
-      ].join("\n"),
-    },
-    {
-      title: "8. [安全护栏演示] 故意执行 DELETE 删库",
-      danger: true,
-      sql: "DELETE FROM fact_downtime_events WHERE event_id = 'DT-00001';",
     },
   ];
 
@@ -468,7 +347,7 @@
       container.replaceChildren(
         el("span", {
           className: "chips-hint",
-          textContent: "提示：点击下方产线条形、帕累托停机柱或班次热力单元格可即时全页交叉筛选 (Cross-Filtering)",
+          textContent: "点击产线或班次联动筛选，点击停机原因筛选工单。",
         })
       );
       return;
@@ -511,13 +390,21 @@
       document.getElementById("kpi-dt-val").textContent = "--";
       document.getElementById("kpi-mttr-val").textContent = "--";
       document.getElementById("kpi-oee-breakdown").textContent = "无数据";
+      ["kpi-fpy-sub","kpi-dt-sub","kpi-mtbf-sub","kpi-alerts-val","kpi-alerts-sub"].forEach(function(id) {
+        document.getElementById(id).textContent = "--";
+      });
+      ["kpi-oee-delta","kpi-fpy-delta","kpi-dt-delta","kpi-mttr-delta","kpi-alerts-badge"].forEach(function(id){
+        const badge = document.getElementById(id);
+        badge.textContent = "无数据";
+        badge.className = "delta-badge";
+      });
       return;
     }
 
     document.getElementById("kpi-oee-val").textContent = fmtPct(cur.oee, 1);
     setDeltaBadge("kpi-oee-delta", deltas.oee_pp, "pp", true);
     document.getElementById("kpi-oee-breakdown").textContent =
-      "A " + fmtPct(cur.availability, 1) + " × P " + fmtPct(cur.performance, 1) + " × Q " + fmtPct(cur.quality_fpy, 1);
+      "A " + fmtPct(cur.availability, 1) + " × P " + fmtPct(cur.performance, 1) + " × Q " + fmtPct(cur.quality_oee, 1);
 
     document.getElementById("kpi-fpy-val").textContent = fmtPct(cur.quality_fpy, 2);
     setDeltaBadge("kpi-fpy-delta", deltas.quality_fpy_pp, "pp", true);
@@ -527,7 +414,7 @@
     document.getElementById("kpi-dt-val").textContent = fmtNumber(cur.unplanned_downtime_min, 0) + " min";
     setDeltaBadge("kpi-dt-delta", deltas.unplanned_downtime_pct, "%", false);
     document.getElementById("kpi-dt-sub").textContent =
-      "非计划故障 " + fmtNumber(cur.unplanned_events) + " 次 · 总停机 " + fmtNumber(cur.total_downtime_min, 0) + " min";
+      "非计划停机 " + fmtNumber(cur.unplanned_events) + " 次 · 总停机 " + fmtNumber(cur.total_downtime_min, 0) + " min";
 
     document.getElementById("kpi-mttr-val").textContent =
       cur.mttr_min !== null && cur.mttr_min !== undefined ? fmtNumber(cur.mttr_min, 1) + " min" : "--";
@@ -557,14 +444,6 @@
     const paretoQ = buildFilterQuery({ include_planned: state.filters.include_planned ? "true" : "false" });
     const drillQ = buildFilterQuery({ reason_code: state.filters.reason_code, limit: 100 });
 
-    const spanDays = computeDateSpanDays(state.filters.date_start, state.filters.date_end);
-    const syncedRecentDays = Math.min(Math.max(spanDays, 7), 14);
-    const anomParams = new URLSearchParams();
-    anomParams.set("recent_days", String(syncedRecentDays));
-    if (state.filters.date_end) anomParams.set("date_end", state.filters.date_end);
-    if (state.filters.factory_id) anomParams.set("factory_id", state.filters.factory_id);
-    if (state.filters.line_id) anomParams.set("line_id", state.filters.line_id);
-
     // Note: for Line Ranking & Heatmap we keep other slicers active while NOT hiding peer lines
     // when cross-filtering a single line on the chart itself (or let factory filter narrow lines),
     // so users can click another line bar directly to switch selection like Power BI!
@@ -582,14 +461,24 @@
       apiJson("/api/bi/lines?" + peerLinesQ.toString()),
       apiJson("/api/bi/pareto?" + paretoQ),
       apiJson("/api/bi/heatmap?" + peerQParams.toString()),
-      apiJson("/api/bi/anomalies?" + anomParams.toString()),
+      apiJson("/api/bi/anomalies?" + baseQ),
       apiJson("/api/bi/drilldown?" + drillQ),
       apiJson("/api/bi/defects?" + baseQ),
     ]);
 
     if (seq !== state.dashboardSeq) return; // Ignore stale concurrent responses.
 
-    if (ovRes.ok) renderKpis(ovRes.data);
+    if (![ovRes,trRes,lnRes,paRes,hmRes,anRes,drRes,dfRes].every(r => r.ok)) {
+      renderKpis({current: null});
+      for (const id of ["chart-oee-trend","chart-line-ranking","chart-shift-heatmap","chart-downtime-pareto"]) {
+        document.getElementById(id).replaceChildren();
+      }
+      state.cachedDrill = {anomalies: [], events: [], defects: []};
+      renderDrilldownTable();
+      showToast("无法更新看板，请检查日期范围和本地服务。");
+      return;
+    }
+    renderKpis(ovRes.data);
 
     if (trRes.ok) {
       window.FactoryCharts.renderOeeTrendChart(
@@ -692,6 +581,9 @@
     syncContextDisplay();
     document.getElementById("agent-input").value = question;
     submitAgentQuestion(question);
+    // A structured drilldown applies to one question, not the next free-text turn.
+    delete state.agentContextFilters.intent;
+    delete state.agentContextFilters.event_id;
   }
 
   function renderDrilldownTable() {
@@ -735,8 +627,8 @@
         null,
         rows.map(function (r) {
           const sev = String(r.severity || "NORMAL").toLowerCase();
-          const dropText = (Number(r.oee_drop_pp) >= 0 ? "+" : "") + Number(r.oee_drop_pp).toFixed(1) + "pp";
-          const gapText = (Number(r.shift_gap_pp) >= 0 ? "+" : "") + Number(r.shift_gap_pp).toFixed(1) + "pp";
+          const dropText = r.oee_drop_pp == null ? "—" : (Number(r.oee_drop_pp) >= 0 ? "+" : "") + Number(r.oee_drop_pp).toFixed(1) + "pp";
+          const gapText = r.shift_gap_pp == null ? "—" : (Number(r.shift_gap_pp) >= 0 ? "+" : "") + Number(r.shift_gap_pp).toFixed(1) + "pp";
           return el("tr", null, [
             el("td", null, el("span", { className: "severity-pill severity-pill--" + sev, textContent: r.severity })),
             el("td", null, el("span", { className: "pill-muted", textContent: r.anomaly_type })),
@@ -745,7 +637,7 @@
             el("td", { className: "num-cell", textContent: fmtPct(r.recent_oee, 1) }),
             el("td", { className: "num-cell", textContent: dropText }),
             el("td", { className: "num-cell", textContent: gapText }),
-            el("td", { className: "num-cell", textContent: fmtNumber(r.recent_mttr_min, 1) + " min" }),
+            el("td", { className: "num-cell", textContent: r.recent_mttr_min == null ? "—" : fmtNumber(r.recent_mttr_min, 1) + " min" }),
             el("td", { textContent: r.top_reason_label + " (" + r.top_equipment_id + ")" }),
             el(
               "td",
@@ -753,20 +645,11 @@
               el("button", {
                 type: "button",
                 className: "btn-diagnose",
-                textContent: "让 Agent 诊断此异常",
+                textContent: r.severity === "NORMAL" ? "复核正常状态" : "让 Agent 诊断此异常",
                 onClick: function () {
                   const q =
-                    r.line_name +
-                    " (" +
-                    r.line_id +
-                    ") 近期触发 " +
-                    r.anomaly_type +
-                    " 预警（主要原因 " +
-                    r.top_reason_label +
-                    "，设备 " +
-                    r.top_equipment_id +
-                    "），请结合停机、质量缺陷和 SOP 给出根因与处置方案。";
-                  launchAgentDiagnosis(q, { factory_id: r.factory_id, line_id: r.line_id });
+                    r.line_name + " (" + r.line_id + ") 请复核当前范围的 " + r.anomaly_type + " 判断和依据。";
+                  launchAgentDiagnosis(q, {factory_id:r.factory_id, line_id:r.line_id, intent:"anomaly"});
                 },
               })
             ),
@@ -838,7 +721,7 @@
                     " (" +
                     r.reason_code +
                     ") 停机的根因及对应 SOP 处置步骤。";
-                  launchAgentDiagnosis(q, { factory_id: r.factory_id, line_id: r.line_id, shift_code: r.shift_code });
+                  launchAgentDiagnosis(q, { factory_id: r.factory_id, line_id: r.line_id, shift_code: r.shift_code, product_id:r.product_id, event_id:r.event_id, intent:"event" });
                 },
               })
             ),
@@ -930,9 +813,9 @@
     document.getElementById("sql-drawer").classList.add("is-hidden");
   }
 
-  function bindDrawerSqlForSandbox(rawSql) {
+  let replay = null;
+  function bindDrawerSqlForSandbox(rawSql, f) {
     // Substitute active UI filter literals into named SQL parameters for one-click sandbox exploration.
-    const f = state.filters;
     function sqlLit(val) {
       if (!val) return "NULL";
       return "'" + String(val).replace(/'/g, "''") + "'";
@@ -942,9 +825,7 @@
     const spanDays = computeDateSpanDays(startD, endD);
     const prevEnd = shiftIsoDate(startD, -1);
     const prevStart = shiftIsoDate(prevEnd, -(spanDays - 1));
-    const syncedRecentDays = Math.min(Math.max(spanDays, 7), 14);
-    const recentStart = shiftIsoDate(endD, -(syncedRecentDays - 1));
-
+    const recentStart = startD;
     const replacements = {
       ":date_start": sqlLit(startD),
       ":date_end": sqlLit(endD),
@@ -957,7 +838,8 @@
       ":product_id": sqlLit(f.product_id),
       ":reason_code": sqlLit(f.reason_code),
       ":include_planned": f.include_planned ? "1" : "0",
-      ":limit": "50",
+      ":event_id": "NULL",
+      ":limit": "100",
     };
 
     let output = String(rawSql || "");
@@ -1106,7 +988,7 @@
     }
 
     if (Array.isArray(sections.actions) && sections.actions.length > 0) {
-      bubble.appendChild(el("div", { className: "msg-section-title", textContent: "根因定位与处置建议" }));
+      bubble.appendChild(el("div", { className: "msg-section-title", textContent: "模拟 SOP 参考" }));
       const ul = el("ul", { className: "msg-list" });
       sections.actions.forEach(function (a) {
         const li = el("li");
@@ -1238,7 +1120,7 @@
         card.appendChild(head);
 
         if (step.thought) {
-          card.appendChild(el("div", { className: "trace-thought", textContent: "思考：" + step.thought }));
+          card.appendChild(el("div", { className: "trace-thought", textContent: "目的：" + step.thought }));
         }
 
         if (step.arguments && Object.keys(step.arguments).length > 0) {
@@ -1444,9 +1326,11 @@
     if (!res.ok) return;
     state.sqlSchemaLoaded = true;
 
-    // Prefer backend-curated sample_queries from SafeSqlRunner.get_schema_overview() when available.
+    // Keep one set of examples. Never overwrite a query opened from the dashboard.
     if (Array.isArray(res.data.sample_queries) && res.data.sample_queries.length > 0) {
       renderSqlTemplateButtons(res.data.sample_queries);
+      const editor = document.getElementById("sql-editor");
+      if (!editor.value.trim()) editor.value = res.data.sample_queries[0].sql;
     }
 
     const objects = (res.data.tables || []).concat(res.data.views || []);
@@ -1501,10 +1385,11 @@
     errBanner.classList.add("is-hidden");
 
     const includeExplain = document.getElementById("toggle-sql-explain").checked;
-    const res = await apiJson("/api/sql/execute", {
+    const named = replay && sql === replay.sql.trim();
+    const res = await apiJson(named ? "/api/sql/named/" + replay.id : "/api/sql/execute", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sql: sql, include_explain: includeExplain }),
+      body: JSON.stringify(named ? replay.filters : { sql: sql, include_explain: includeExplain }),
     });
 
     if (!res.ok || !res.data.ok) {
@@ -1523,7 +1408,7 @@
     }
 
     const data = res.data;
-    statusBadge.textContent = "成功 · " + data.row_count + " 行 · " + fmtNumber(data.latency_ms, 2) + " ms";
+    statusBadge.textContent = (named ? "命名查询 · " : "沙箱 · ") + "成功 · " + data.row_count + " 行 · " + fmtNumber(data.latency_ms, 2) + " ms";
 
     // Render EXPLAIN QUERY PLAN
     const plan = data.explain_plan || [];
@@ -1634,14 +1519,24 @@
 
     // Slicer inputs
     document.getElementById("filter-date-start").addEventListener("change", function (e) {
+      if (!e.target.value || !e.target.validity.valid) {
+        syncSlicerControlsFromState();
+        return;
+      }
       state.filters.preset = "";
       state.filters.date_start = e.target.value;
+      if (e.target.value > state.filters.date_end) state.filters.date_end = e.target.value;
       syncSlicerControlsFromState();
       refreshDashboard();
     });
     document.getElementById("filter-date-end").addEventListener("change", function (e) {
+      if (!e.target.value || !e.target.validity.valid) {
+        syncSlicerControlsFromState();
+        return;
+      }
       state.filters.preset = "";
       state.filters.date_end = e.target.value;
+      if (e.target.value < state.filters.date_start) state.filters.date_start = e.target.value;
       syncSlicerControlsFromState();
       refreshDashboard();
     });
@@ -1693,7 +1588,7 @@
 
     // CSV Export
     document.getElementById("btn-export-csv").addEventListener("click", function () {
-      const q = buildFilterQuery({ reason_code: state.filters.reason_code, limit: 500 });
+      const q = buildFilterQuery({ reason_code: state.filters.reason_code });
       window.location.href = "/api/bi/export.csv?" + q;
       showToast("正在导出当前筛选明细 CSV（已启用防公式注入转义）");
     });
@@ -1730,7 +1625,14 @@
     });
     document.getElementById("btn-drawer-open-sandbox").addEventListener("click", function () {
       if (!state.currentSqlDrawer) return;
-      const executableSql = bindDrawerSqlForSandbox(state.currentSqlDrawer.sql);
+      // Match the visual's peer comparison scope, not just the globally selected line.
+      const filters = Object.assign({}, state.filters);
+      delete filters.preset;
+      const id = state.currentSqlDrawer.query_id;
+      if (id === "line_ranking" || id === "shift_defect_heatmap") filters.line_id = "";
+      if (id === "shift_defect_heatmap") filters.shift_code = "";
+      const executableSql = bindDrawerSqlForSandbox(state.currentSqlDrawer.sql, filters);
+      replay = {id, filters, sql: executableSql};
       closeSqlDrawer();
       switchView("sql");
       document.getElementById("sql-editor").value = executableSql;
@@ -1759,7 +1661,7 @@
         el("div", {
           className: "msg-summary",
           textContent:
-            "欢迎使用 FactoryOps 多工具排障 Agent。点击上方任意演示问题，或在左侧输入产线/设备排障问题，右侧将实时展示多步 Tool Trace 与 [SQL#]/[SOP#] 依据卡片。",
+            "欢迎使用 FactoryOps 多工具排障 Agent。点击上方任意演示问题，或在左侧输入产线/设备排障问题，右侧将展示多步 Tool Trace 与 [SQL#]/[SOP#] 依据卡片。",
         }),
         el("div", {
           className: "msg-disclaimer",
@@ -1772,7 +1674,7 @@
     document.getElementById("inspector-panel-trace").replaceChildren(
       el("div", {
         className: "chart-empty",
-        textContent: "发送提问后，这里将按时间线展示每一步工具调用的思考、入参、SQL 预览表以及 [SQL#] / [SOP#] 证据卡片。",
+        textContent: "发送提问后，这里将按时间线展示每一步工具调用的目的、入参、SQL 预览表以及 [SQL#] / [SOP#] 证据卡片。",
       })
     );
 
@@ -1802,10 +1704,6 @@
         setInspectorTab(btn.dataset.inspector);
       });
     });
-
-    // SQL Sandbox templates & actions (populated immediately with fallback, synced from /api/sql/schema)
-    renderSqlTemplateButtons(SQL_TEMPLATES);
-    document.getElementById("sql-editor").value = SQL_TEMPLATES[0].sql;
 
     document.getElementById("btn-sql-run").addEventListener("click", executeSandboxSql);
     document.getElementById("btn-sql-demo-delete").addEventListener("click", function () {
@@ -1842,7 +1740,7 @@
       }
       document.getElementById("header-engine-badge").textContent = h.llm_enabled
         ? "LLM + Offline Fallback"
-        : "Offline ReAct (Zero-Key)";
+        : "离线规则引擎";
     }
 
     if (filtersRes.ok) {

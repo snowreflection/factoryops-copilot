@@ -23,6 +23,7 @@ DATE_START = SIM_START_DATE.isoformat()
 DATE_END = (SIM_START_DATE + timedelta(days=SIM_DAYS - 1)).isoformat()
 
 EXPECTED_QUERY_IDS = {
+    "equipment_reliability",
     "kpi_overview",
     "oee_daily_trend",
     "line_ranking",
@@ -209,7 +210,7 @@ def test_weighted_oee_conservation_across_slices(
 
     a = cur["availability"]
     p = cur["performance"]
-    q = cur["quality_fpy"]
+    q = cur["quality_oee"]
     oee = cur["oee"]
     assert 0.0 < a <= 1.0
     assert 0.0 < p <= 1.0
@@ -217,14 +218,14 @@ def test_weighted_oee_conservation_across_slices(
     assert 0.0 < oee <= 1.0
 
     diff = abs((a * p * q) - oee)
-    assert diff < 0.002, (
+    assert diff < 1e-10, (
         f"OEE conservation violated for {label}: A={a}, P={p}, Q={q}, "
         f"A*P*Q={a * p * q:.6f}, OEE={oee:.6f}, diff={diff:.6f}"
     )
 
-    # Single-product slices share identical ideal_cycle_sec -> conservation is exact up to rounding
+    # With one ideal cycle, time-weighted Q must also match the four-decimal piece yield.
     if extra_params.get("product_id"):
-        assert diff < 0.0005, f"Single-product OEE should conserve tightly, got diff={diff:.6f}"
+        assert abs(q - cur["quality_fpy"]) <= 0.00005 + 1e-12
 
 
 # ---------------------------------------------------------------------------
@@ -533,6 +534,9 @@ def test_explain_query_plan_uses_indexes(query_catalog) -> None:
         plan = res.get("explain_plan") or []
         assert len(plan) > 0, f"Expected non-empty EXPLAIN QUERY PLAN for {qid}"
         plan_text = "\n".join(str(step) for step in plan).upper()
-        assert "USING INDEX" in plan_text or "SEARCH" in plan_text, (
+        expected = {"downtime_pareto": "IDX_DOWNTIME_DATE_LINE_REASON",
+                    "quality_defects_breakdown": "IDX_DEFECTS_DATE_LINE_CODE",
+                    "drilldown_events": "IDX_DOWNTIME_DATE_LINE_REASON"}.get(qid, "IDX_RUNS_DATE_LINE_SHIFT")
+        assert expected in plan_text and "SEARCH" in plan_text, (
             f"Query {qid} EXPLAIN PLAN did not show index search:\n{plan_text}"
         )

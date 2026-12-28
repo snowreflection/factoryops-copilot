@@ -11,14 +11,6 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
-class ErrorDetail(BaseModel):
-    """Standardized error payload that never exposes tracebacks or local paths."""
-
-    code: str
-    message: str
-    request_id: str | None = None
-
-
 class SqlExecuteRequest(BaseModel):
     """Payload for POST /api/sql/execute read-only SQL sandbox."""
 
@@ -48,7 +40,7 @@ class AgentAskRequest(BaseModel):
     )
     preferred_engine: Literal["auto", "offline_react", "offline", "llm_function_calling"] = Field(
         default="auto",
-        description="Execution engine selector; defaults to offline deterministic ReAct when no LLM key is configured.",
+        description="Execution engine selector; defaults to a deterministic offline workflow when no LLM key is configured.",
     )
 
     @field_validator("question")
@@ -72,6 +64,8 @@ class AgentAskRequest(BaseModel):
             "shift_code",
             "product_id",
             "reason_code",
+            "event_id",
+            "intent",
             "recent_days",
         }
         cleaned: dict[str, Any] = {}
@@ -84,6 +78,8 @@ class AgentAskRequest(BaseModel):
                 trimmed = raw.strip()
                 if trimmed:
                     cleaned[key] = trimmed
-            else:
+            elif key == "recent_days" and isinstance(raw, int):
                 cleaned[key] = raw
+            else:
+                raise ValueError("筛选条件应为字符串。")
         return cleaned or None

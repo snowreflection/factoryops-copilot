@@ -35,8 +35,8 @@ class Settings:
     sql_timeout_steps: int = 200_000
     rate_limit_rpm: int = 600
     data_disclaimer: str = (
-        "演示声明：本系统全部工厂、产线、设备、工单、停机、良率及维修 SOP 均为本地确定性"
-        "种子（seed=20261228）生成的模拟数据，仅用于制造数字化分析与 Agent 工程展示，非真实企业生产数据。"
+        "演示声明：本系统全部工厂、产线、设备、工单、停机、良率及维修 SOP 均为本地模拟"
+        "资料（生产数据 seed=20261228，SOP 为独立示例），仅用于制造数字化分析与 Agent 工程展示，非真实企业生产数据。"
     )
 
     @property
@@ -47,7 +47,7 @@ class Settings:
 def load_settings(db_path_override: Path | str | None = None) -> Settings:
     """Build settings from environment variables without hardcoding any secret."""
     raw_db = str(db_path_override) if db_path_override else os.getenv(
-        "FACTORYOPS_DB_PATH", "runtime_data/factoryops.db"
+        "FACTORYOPS_DB_PATH", "runtime_data/factoryops-v2.db"
     )
     resolved_db = Path(raw_db)
     if not resolved_db.is_absolute():

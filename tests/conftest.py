@@ -23,7 +23,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import PROJECT_ROOT, Settings, load_settings
+from app.config import PROJECT_ROOT, Settings
 from app.db.seed_data import ensure_database_ready, generate_seed_database
 
 SIM_DATE_START = "2026-09-29"
@@ -150,9 +150,9 @@ def live_server_url(seeded_db_path: Path) -> Iterator[str]:
     env["FACTORYOPS_DB_PATH"] = str(seeded_db_path)
     env["FACTORYOPS_HOST"] = "127.0.0.1"
     env["FACTORYOPS_PORT"] = str(port)
-    env.pop("LLM_API_KEY", None)
-    env.pop("LLM_BASE_URL", None)
-    env.pop("LLM_MODEL", None)
+    # Empty values prevent dotenv from restoring a developer's live credentials.
+    for key in ("LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL"):
+        env[key] = ""
 
     cmd = [
         sys.executable,

@@ -155,10 +155,11 @@ SAMPLE_QUERIES: list[dict[str, Any]] = [
             "    factory_id,\n"
             "    factory_name,\n"
             "    COUNT(*) AS shifts,\n"
-            "    ROUND(SUM(operating_minutes) / SUM(planned_minutes), 4) AS availability,\n"
-            "    ROUND(SUM(ideal_cycle_sec * total_units / 60.0) / SUM(operating_minutes), 4) AS performance,\n"
-            "    ROUND(CAST(SUM(good_units) AS REAL) / SUM(total_units), 4) AS quality_fpy,\n"
-            "    ROUND(SUM(ideal_cycle_sec * good_units / 60.0) / SUM(planned_minutes), 4) AS weighted_oee\n"
+            "    SUM(operating_minutes) / SUM(planned_minutes) AS availability,\n"
+            "    SUM(ideal_cycle_sec * total_units / 60.0) / SUM(operating_minutes) AS performance,\n"
+            "    SUM(ideal_cycle_sec * good_units) / SUM(ideal_cycle_sec * total_units) AS quality_oee,\n"
+            "    CAST(SUM(good_units) AS REAL) / SUM(total_units) AS quality_fpy,\n"
+            "    SUM(ideal_cycle_sec * good_units / 60.0) / SUM(planned_minutes) AS weighted_oee\n"
             "FROM v_daily_line_oee\n"
             "GROUP BY factory_id, factory_name\n"
             "ORDER BY weighted_oee DESC;"
@@ -186,7 +187,7 @@ SAMPLE_QUERIES: list[dict[str, Any]] = [
         "id": "wx01_day_night_gap",
         "title": "无锡 L-WX-01 近 21 天白夜班断层分析",
         "category": "班次对比",
-        "description": "定位无锡 1 号线近 21 天夜班 OEE 骤降与贴片机卡料短停的对应关系。",
+        "description": "比较无锡 1 号线近 21 天两班的 OEE、FPY 和班均停机时长。",
         "is_guardrail_demo": False,
         "sql": (
             "SELECT\n"
@@ -224,20 +225,20 @@ SAMPLE_QUERIES: list[dict[str, Any]] = [
     },
     {
         "id": "equipment_mttr_top10",
-        "title": "高 MTTR 设备 Top 10（机械臂长停机识别）",
+        "title": "设备故障 MTTR 排名 Top 10",
         "category": "设备可靠性",
-        "description": "统计近 30 天单次非计划维修均值最高的设备，快速锁定成都 L-CD-03 伺服单元。",
+        "description": "近 30 天非计划设备故障停机均时和样本量。",
         "is_guardrail_demo": False,
         "sql": (
             "SELECT\n"
             "    equipment_id, equipment_name, vendor, line_id,\n"
             "    COUNT(*) AS failure_count,\n"
             "    ROUND(SUM(duration_minutes), 1) AS total_dt_min,\n"
-            "    ROUND(AVG(duration_minutes), 1) AS mttr_min\n"
+            "    AVG(duration_minutes) AS mttr_min\n"
             "FROM v_downtime_detail\n"
-            "WHERE is_planned = 0 AND event_date >= '2026-11-28'\n"
+            "WHERE is_planned = 0 AND downtime_category = 'Equipment' AND event_date >= '2026-11-28'\n"
             "GROUP BY equipment_id, equipment_name, vendor, line_id\n"
-            "ORDER BY mttr_min DESC\n"
+            "ORDER BY mttr_min DESC, equipment_id\n"
             "LIMIT 10;"
         ),
     },
@@ -245,7 +246,7 @@ SAMPLE_QUERIES: list[dict[str, Any]] = [
         "id": "rolling_7d_oee_ma",
         "title": "近 30 天 OEE 每日走势与 7 日滚动均线",
         "category": "窗口函数",
-        "description": "结合 ROWS BETWEEN 6 PRECEDING AND CURRENT ROW 与 LAG() 计算平滑趋势与日环比。",
+        "description": "用自然日窗口计算平滑趋势，缺少昨日观测时不计算日环比。",
         "is_guardrail_demo": False,
         "sql": (
             "WITH daily AS (\n"
@@ -258,8 +259,8 @@ SAMPLE_QUERIES: list[dict[str, Any]] = [
             "SELECT\n"
             "    run_date,\n"
             "    ROUND(oee, 4) AS oee,\n"
-            "    ROUND(AVG(oee) OVER (ORDER BY run_date ROWS BETWEEN 6 PRECEDING AND CURRENT ROW), 4) AS ma7,\n"
-            "    ROUND((oee - LAG(oee, 1) OVER (ORDER BY run_date)) * 100.0, 2) AS dod_pp\n"
+            "    ROUND(AVG(oee) OVER (ORDER BY julianday(run_date) RANGE BETWEEN 6 PRECEDING AND CURRENT ROW), 4) AS ma7,\n"
+            "    ROUND((oee - MAX(oee) OVER (ORDER BY julianday(run_date) RANGE BETWEEN 1 PRECEDING AND 1 PRECEDING)) * 100.0, 2) AS dod_pp\n"
             "FROM daily\n"
             "ORDER BY run_date DESC;"
         ),
@@ -542,6 +543,16 @@ def _validate_referenced_tables(tokens: list[str], cte_names: set[str]) -> None:
             i += 1
 
 
+def _authorize_read(action, table, column, database, source):
+    """Enforce resolved SQLite object names independently of the lexical checks."""
+    if action == sqlite3.SQLITE_READ:
+        if database not in (None, "main") or (table or "").lower() not in ALLOWED_TABLES:
+            return sqlite3.SQLITE_DENY
+    elif action not in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE):
+        return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
+
+
 class SafeSqlRunner:
     """Read-only analytical SQL executor with lexical guardrails and SQLite URI lock."""
 
@@ -619,6 +630,7 @@ class SafeSqlRunner:
         t0 = time.perf_counter()
         try:
             with get_ro_connection(self.db_path, progress_steps=self.progress_steps) as conn:
+                conn.set_authorizer(_authorize_read)
                 explain_plan: list[dict[str, Any]] = []
                 if include_explain:
                     plan_rows = conn.execute(f"EXPLAIN QUERY PLAN {cleaned}").fetchall()

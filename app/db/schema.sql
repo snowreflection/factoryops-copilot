@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS fact_quality_defects (
 -- 3. Analytical Views (只读宽表视图，便于 BI 与 SQL 沙箱快速分析)
 -- -----------------------------------------------------------------------------
 
+-- Legacy view name. Grain is one production shift, identified by run_id.
 CREATE VIEW IF NOT EXISTS v_daily_line_oee AS
 SELECT
     r.run_id,

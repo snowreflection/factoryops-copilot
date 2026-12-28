@@ -42,6 +42,7 @@ WITH line_runs AS (
 line_dt AS (
     SELECT
         d.line_id,
+        AVG(d.duration_minutes) FILTER (WHERE d.is_planned=0 AND d.downtime_category='Equipment') AS mttr,
         SUM(CASE WHEN d.is_planned = 0 THEN d.duration_minutes ELSE 0 END) AS unplanned_dt_min,
         SUM(CASE WHEN d.is_planned = 0 THEN 1 ELSE 0 END) AS unplanned_events
     FROM fact_downtime_events d
@@ -73,12 +74,12 @@ SELECT
     ROUND((lr.oee - AVG(lr.oee) OVER (PARTITION BY lr.factory_id)) * 100.0, 2) AS vs_factory_avg_pp,
     DENSE_RANK() OVER (ORDER BY lr.oee DESC) AS global_rank,
     RANK() OVER (PARTITION BY lr.factory_id ORDER BY lr.oee DESC) AS factory_rank,
-    ROUND(COALESCE(lr.day_oee, 0), 4) AS day_oee,
-    ROUND(COALESCE(lr.night_oee, 0), 4) AS night_oee,
-    ROUND((COALESCE(lr.day_oee, 0) - COALESCE(lr.night_oee, 0)) * 100.0, 2) AS day_night_gap_pp,
+    ROUND(lr.day_oee, 4) AS day_oee,
+    ROUND(lr.night_oee, 4) AS night_oee,
+    ROUND((lr.day_oee - lr.night_oee) * 100.0, 2) AS day_night_gap_pp,
     ROUND(COALESCE(ld.unplanned_dt_min, 0), 1) AS unplanned_dt_min,
     COALESCE(ld.unplanned_events, 0) AS unplanned_events,
-    ROUND(COALESCE(ld.unplanned_dt_min, 0) / NULLIF(COALESCE(ld.unplanned_events, 0), 0), 1) AS mttr_min
+    ROUND(ld.mttr, 1) AS mttr_min
 FROM line_runs lr
 LEFT JOIN line_dt ld ON lr.line_id = ld.line_id
 ORDER BY lr.oee ASC, lr.line_id ASC;

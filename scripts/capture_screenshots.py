@@ -27,6 +27,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import httpx
 from playwright.sync_api import sync_playwright
+from scripts.browser import launch_browser
 
 
 def _find_free_port() -> int:
@@ -42,9 +43,9 @@ def _start_local_server(db_path: Path) -> tuple[subprocess.Popen[str], str]:
     env["FACTORYOPS_DB_PATH"] = str(db_path)
     env["FACTORYOPS_HOST"] = "127.0.0.1"
     env["FACTORYOPS_PORT"] = str(port)
-    env.pop("LLM_API_KEY", None)
-    env.pop("LLM_BASE_URL", None)
-    env.pop("LLM_MODEL", None)
+    # Empty values prevent dotenv from restoring a developer's live credentials.
+    for key in ("LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL"):
+        env[key] = ""
 
     proc = subprocess.Popen(
         [
@@ -91,7 +92,7 @@ def capture_all(output_dir: Path, mirror_dir: Path | None = None) -> list[Path]:
         proc, base_url = _start_local_server(db_path)
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch(headless=True)
+                browser = launch_browser(p)
 
                 # --- Desktop 1440x900 captures ---
                 d_ctx = browser.new_context(
@@ -158,7 +159,7 @@ def capture_all(output_dir: Path, mirror_dir: Path | None = None) -> list[Path]:
                     "    FROM fact_production_runs WHERE line_id = 'L-SZ-02' AND run_date >= '2026-12-14' GROUP BY run_date\n"
                     ")\n"
                     "SELECT run_date, ROUND(oee, 4) AS oee,\n"
-                    "       ROUND(AVG(oee) OVER (ORDER BY run_date ROWS BETWEEN 6 PRECEDING AND CURRENT ROW), 4) AS oee_ma7, dt_min\n"
+                    "       ROUND(AVG(oee) OVER (ORDER BY julianday(run_date) RANGE BETWEEN 6 PRECEDING AND CURRENT ROW), 4) AS oee_ma7, dt_min\n"
                     "FROM daily ORDER BY run_date DESC;"
                 )
                 page.locator("#sql-editor").evaluate("el => { el.scrollTop = 0; }")

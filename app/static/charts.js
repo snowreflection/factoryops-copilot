@@ -576,7 +576,7 @@
       group.addEventListener("mousemove", function (evt) {
         showTooltip(evt, r.line_id + " · " + r.line_name, [
           "加权 OEE: " + fmtPct(r.oee, 2) + " (目标 " + fmtPct(r.target_oee, 0) + ", 差 " + gapText + ")",
-          "白班 / 夜班 OEE: " + fmtPct(r.day_oee, 1) + " / " + fmtPct(r.night_oee, 1) + " (差 " + fmtNum(r.day_night_gap_pp, 1) + "pp)",
+          r.day_night_gap_pp == null ? "班次数据不全，无法比较" : "白班 / 夜班 OEE: " + fmtPct(r.day_oee, 1) + " / " + fmtPct(r.night_oee, 1) + " (差 " + fmtNum(r.day_night_gap_pp, 1) + "pp)",
           "良品率 FPY: " + fmtPct(r.quality_fpy, 2) + " · 非计划停机 " + fmtNum(r.unplanned_dt_min, 1) + " min",
           "MTTR: " + fmtNum(r.mttr_min, 1) + " min · 厂内第 " + r.factory_rank + " 名（点击交叉筛选）",
         ]);

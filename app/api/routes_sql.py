@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import JSONResponse
 
 from app.api.schemas import SqlExecuteRequest
@@ -70,3 +70,31 @@ def execute_sandbox_sql(request: Request, payload: SqlExecuteRequest) -> Any:
                 "request_id": getattr(request.state, "request_id", None),
             },
         )
+
+
+@router.post("/named/{query_id}")
+def execute_named(request: Request, query_id: str, filters: dict[str, str | int | bool | None]):
+    """Replay only server-owned SQL. Edited SQL always goes through /execute."""
+    allowed = {
+        "date_start",
+        "date_end",
+        "factory_id",
+        "line_id",
+        "shift_code",
+        "product_id",
+        "reason_code",
+        "include_planned",
+        "limit",
+    }
+    if set(filters) - allowed:
+        raise HTTPException(422, "命名查询仅接受看板筛选条件。")
+    if query_id == "drilldown_events":
+        filters["limit"] = 100
+    try:
+        result = request.app.state.catalog.run_named_query(query_id, filters)
+    except KeyError as exc:
+        raise HTTPException(404, "未知查询") from exc
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise HTTPException(422, "筛选参数无效") from exc
+    rows = result["rows"]
+    return {**result, "ok": True, "columns": list(rows[0]) if rows else [], "truncated": False}

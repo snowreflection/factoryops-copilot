@@ -85,9 +85,9 @@ def test_bi_overview_slicer_combos_and_oee_conservation(
 
     a = float(cur["availability"])
     p = float(cur["performance"])
-    q = float(cur["quality_fpy"])
+    q = float(cur["quality_oee"])
     oee = float(cur["oee"])
-    assert abs((a * p * q) - oee) < 0.002
+    assert abs((a * p * q) - oee) < 1e-10
 
 
 def test_bi_trend_lines_pareto_heatmap_anomalies_defects_drilldown(api_client: TestClient) -> None:
@@ -223,7 +223,7 @@ def test_sql_catalog_and_sandbox_endpoints(api_client: TestClient) -> None:
     r_cat = api_client.get("/api/bi/sql-catalog")
     assert r_cat.status_code == 200
     queries = _extract_rows(r_cat.json()) if not isinstance(r_cat.json(), dict) or "queries" not in r_cat.json() else r_cat.json()["queries"]
-    assert len(queries) == 8
+    assert len(queries) == 9
 
     r_one = api_client.get("/api/bi/sql-catalog/kpi_overview")
     assert r_one.status_code == 200
@@ -268,7 +268,7 @@ def test_agent_api_endpoints_end_to_end(api_client: TestClient) -> None:
     assert r_tools.status_code == 200
     tools_payload = r_tools.json()
     tools = tools_payload["tools"] if isinstance(tools_payload, dict) and "tools" in tools_payload else _extract_rows(tools_payload)
-    assert len(tools) == 6
+    assert len(tools) == 8
 
     r_sops = api_client.get("/api/agent/sops")
     assert r_sops.status_code == 200

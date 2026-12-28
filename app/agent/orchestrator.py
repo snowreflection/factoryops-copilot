@@ -20,10 +20,10 @@ from typing import Any
 import httpx
 
 from app.agent.planner_llm import LlmFunctionCallingPlanner, LlmPlannerError
-from app.agent.planner_offline import OfflineReactPlanner
+from app.agent.planner_offline import OfflineReactPlanner, validated_request
 from app.agent.tools import ToolRegistry
 from app.config import Settings
-from app.db.connection import get_ro_connection, get_rw_connection
+from app.db.connection import get_rw_connection
 
 # Patterns indicating SQL write/DDL/admin/system-table or data-tampering intent.
 _WRITE_SQL_RE = re.compile(
@@ -172,7 +172,7 @@ def detect_guardrail_refusal(question: str) -> tuple[str, str] | None:
     # 2. Block out-of-scope / non-manufacturing questions rather than hallucinating.
     q_low = text.lower()
     has_domain_signal = any(kw in q_low for kw in _DOMAIN_KEYWORDS)
-    if _OFF_TOPIC_RE.search(text) and not has_domain_signal:
+    if _OFF_TOPIC_RE.search(text):
         return (
             "OUT_OF_SCOPE",
             (
@@ -211,7 +211,7 @@ class AgentOrchestrator:
         )
 
     def list_tools(self) -> list[dict[str, Any]]:
-        """Expose all 6 standardized tools with OpenAI JSON Schema and Chinese descriptions."""
+        """Expose all registered tools with OpenAI JSON Schema and Chinese descriptions."""
         return self.registry.list_tools()
 
     def ask(
@@ -227,6 +227,11 @@ class AgentOrchestrator:
 
         # 1. Pre-flight security & scope guardrails (executed BEFORE any LLM or SQL tool)
         refusal = detect_guardrail_refusal(question)
+        if refusal is None:
+            try:
+                parsed = validated_request(self.registry.catalog, question, context_filters)
+            except (ValueError, TypeError) as exc:
+                refusal = ("INVALID_SCOPE", f"请确认分析范围。{exc}")
         if refusal is not None:
             refusal_code, refusal_msg = refusal
             total_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -263,18 +268,19 @@ class AgentOrchestrator:
         use_llm = pref in ("auto", "llm", "llm_function_calling") and self.settings.llm_enabled
         fallback_reason: str | None = None
 
-        if use_llm:
+        # Explicit drilldowns and user-provided SQL always use the local, bounded path.
+        if use_llm and not (context_filters or {}).get("intent") and not parsed.custom_sql:
             try:
-                plan_out = self.llm_planner.run(question, context_filters=context_filters)
+                plan_out = self.llm_planner.run(question, parsed)
                 engine_mode = "llm_function_calling"
             except LlmPlannerError as exc:
                 fallback_reason = str(exc)
-                plan_out = self.offline_planner.run(question, context_filters=context_filters)
+                plan_out = self.offline_planner.run(question, parsed, context_filters)
                 engine_mode = "offline_react"
         else:
             if pref in ("llm", "llm_function_calling") and not self.settings.llm_enabled:
-                fallback_reason = "未检测到 LLM_API_KEY / LLM_BASE_URL / LLM_MODEL 配置，已自动使用离线多步 ReAct 引擎。"
-            plan_out = self.offline_planner.run(question, context_filters=context_filters)
+                fallback_reason = "未检测到 LLM_API_KEY / LLM_BASE_URL / LLM_MODEL 配置，已自动使用离线规则引擎。"
+            plan_out = self.offline_planner.run(question, parsed, context_filters)
             engine_mode = "offline_react"
 
         total_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -297,63 +303,6 @@ class AgentOrchestrator:
         # 3. Persist full audit trail in SQLite (`agent_runs` + `agent_tool_calls`)
         self._persist_audit(trace_id, created_at, response)
         return response
-
-    def get_history(self, limit: int = 20) -> list[dict[str, Any]]:
-        """Fetch recent audited Agent runs with per-step tool call metadata."""
-        cap = max(1, min(int(limit), 100))
-        with get_ro_connection(self.settings.db_path) as conn:
-            run_rows = conn.execute(
-                """
-                SELECT trace_id, created_at, question, engine_mode, status,
-                       answer_summary, total_latency_ms, tool_count, citations_json
-                FROM agent_runs
-                ORDER BY created_at DESC, rowid DESC
-                LIMIT ?
-                """,
-                (cap,),
-            ).fetchall()
-
-            history: list[dict[str, Any]] = []
-            for row in run_rows:
-                trace_id = str(row["trace_id"])
-                call_rows = conn.execute(
-                    """
-                    SELECT step_no, tool_name, arguments_json, sql_id, row_count, latency_ms, ok
-                    FROM agent_tool_calls
-                    WHERE trace_id = ?
-                    ORDER BY step_no ASC
-                    """,
-                    (trace_id,),
-                ).fetchall()
-                try:
-                    citations = json.loads(str(row["citations_json"]))
-                except json.JSONDecodeError:
-                    citations = []
-                history.append(
-                    {
-                        "trace_id": trace_id,
-                        "created_at": str(row["created_at"]),
-                        "question": str(row["question"]),
-                        "engine_mode": str(row["engine_mode"]),
-                        "status": str(row["status"]),
-                        "answer_summary": str(row["answer_summary"]),
-                        "total_latency_ms": float(row["total_latency_ms"]),
-                        "tool_count": int(row["tool_count"]),
-                        "citations_count": len(citations),
-                        "tool_calls": [
-                            {
-                                "step_no": int(c["step_no"]),
-                                "tool_name": str(c["tool_name"]),
-                                "sql_id": c["sql_id"],
-                                "row_count": int(c["row_count"]),
-                                "latency_ms": float(c["latency_ms"]),
-                                "ok": bool(c["ok"]),
-                            }
-                            for c in call_rows
-                        ],
-                    }
-                )
-        return history
 
     def _persist_audit(self, trace_id: str, created_at: str, response: dict[str, Any]) -> None:
         """Write run header and every tool call into SQLite audit tables."""

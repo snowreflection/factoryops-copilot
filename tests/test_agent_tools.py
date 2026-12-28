@@ -2,8 +2,8 @@
 
 Covers:
 - Pure-stdlib CJK bigram + English FTS5 SOP indexing & search (SOP-01..08)
-- 6 standardized OpenAI-compatible tool schemas
-- Multi-step ReAct root-cause diagnosis on all 3 planted anomalies (L-SZ-02, L-WX-01, L-CD-03)
+- 8 standardized OpenAI-compatible tool schemas
+- Multi-step rule-based investigation on all 3 planted anomalies (L-SZ-02, L-WX-01, L-CD-03)
 - Dual [SQL#N] + [SOP#N] evidence citations
 - Plant-wide anomaly scan, Pareto, quality defects, context filters, SOP/KPI lookup, read-only SQL
 - SQL write/injection refusal & out-of-scope refusal
@@ -79,10 +79,12 @@ def test_05_sop_search_kpi_definitions(seeded_db_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_06_tool_registry_exports_6_openai_schemas(orchestrator) -> None:
+def test_06_tool_registry_exports_8_openai_schemas(orchestrator) -> None:
     tools = orchestrator.list_tools()
-    assert len(tools) == 6
+    assert len(tools) == 8
     expected_names = {
+        "rank_equipment_reliability",
+        "lookup_event",
         "query_kpi_summary",
         "detect_line_anomalies",
         "analyze_downtime_pareto",
@@ -394,7 +396,7 @@ def test_22_mocked_llm_function_calling_loop_executes_real_tools(
                     "message": {
                         "role": "assistant",
                         "content": (
-                            "结论：苏州 SMT-2号线 (L-SZ-02) 近期 OEE 骤降主要由回流焊炉 EQ-SZ02-RF1 的 "
+                            "结论：苏州 SMT-2号线 (L-SZ-02) 近期 OEE 为 100%，主要由回流焊炉 EQ-SZ02-RF1 的 "
                             "THERMAL_DRIFT 引起 [SQL#1]。建议立即按回流焊温区校准规程执行炉温曲线复测 [SOP#1]。"
                         ),
                     },
@@ -408,6 +410,7 @@ def test_22_mocked_llm_function_calling_loop_executes_real_tools(
     res = orch.ask("分析 L-SZ-02 近14天异常并给出 SOP 建议", preferred_engine="auto")
 
     assert call_counter["n"] == 2
+    assert "66.17%" in res["answer"] and "100%" not in res["answer"] and "引起" not in res["answer"]
     assert res["status"] == "completed"
     assert res["engine_mode"] == "llm_function_calling"
     assert len(res["steps"]) == 2
