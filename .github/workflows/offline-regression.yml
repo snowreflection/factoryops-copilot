@@ -1,0 +1,35 @@
+name: Offline regression
+on:
+  push:
+    branches: [main, 'fix/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      LLM_BASE_URL: ''
+      LLM_MODEL: ''
+      LLM_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Install runtime and test dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Check Python syntax and SQLite support
+        run: |
+          python -m compileall -q app scripts
+          python -c "import sqlite3; db=sqlite3.connect(':memory:'); print(sqlite3.sqlite_version); db.execute('CREATE VIRTUAL TABLE docs USING fts5(body)')"
+      - name: Offline API and analytical regression tests
+        run: python -m pytest -q -m "not e2e"
+      - name: Install local Chromium for UI tests
+        run: python -m playwright install --with-deps chromium
+      - name: Offline UI regression tests
+        run: python -m pytest -q -m e2e
