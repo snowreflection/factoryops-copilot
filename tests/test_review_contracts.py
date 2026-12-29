@@ -240,3 +240,81 @@ def test_mixed_question_never_changes_facts(agent, seeded_db_path):
         assert tuple(before) == tuple(
             db.execute("SELECT COUNT(*), SUM(duration_minutes) FROM fact_downtime_events").fetchone()
         )
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "苏州一号线最近两天 OEE 是多少？",
+        "苏州一号线最近二天 OEE 是多少？",
+        "苏州一号线最近2天 OEE 是多少？",
+        "L-SZ-01 OEE for the last two days?",
+    ],
+)
+def test_two_day_window_uses_requested_days(agent, seeded_db_path, question):
+    with get_ro_connection(seeded_db_path) as db:
+        expected = db.execute(
+            """SELECT SUM(good_units*ideal_cycle_sec)/SUM(planned_minutes*60)
+            FROM fact_production_runs WHERE line_id='L-SZ-01'
+            AND run_date BETWEEN '2026-12-26' AND '2026-12-27'"""
+        ).fetchone()[0]
+    r = agent.ask(question)
+    assert r["status"] == "completed"
+    args = r["steps"][0]["arguments"]
+    assert (args["date_start"], args["date_end"]) == ("2026-12-26", "2026-12-27")
+    assert f"{expected:.2%}" in r["sections"]["summary"]
+
+
+@pytest.mark.parametrize(
+    "window",
+    ["近几天", "近半天", "近两周", "最近0天", "近91天", "近2.5天", "近2~3天", "近-2天",
+     "2026/12/25", "yesterday", "last week", "last few days", "last twenty-one days"],
+)
+def test_unsupported_time_window_is_explicitly_refused(agent, window):
+    r = agent.ask(f"L-SZ-01 {window} OEE")
+    assert r["status"] == "refused" and not r["steps"]
+
+
+@pytest.mark.parametrize(
+    "question,leader,other",
+    [
+        ("成都近3天哪种缺陷件数最多？", "SHIFT_MISALIGN", "SOLDER_BRIDGE"),
+        ("成都近三天哪种缺陷报废成本最高？", "SOLDER_BRIDGE", "SHIFT_MISALIGN"),
+        ("Chengdu last three days, which defect count was highest?", "SHIFT_MISALIGN", "SOLDER_BRIDGE"),
+        ("Chengdu last 3 days, which defect had the highest scrap cost?", "SOLDER_BRIDGE", "SHIFT_MISALIGN"),
+    ],
+)
+def test_quality_ranking_respects_requested_metric(agent, seeded_db_path, question, leader, other):
+    with get_ro_connection(seeded_db_path) as db:
+        grouped = db.execute(
+            """SELECT defect_code, SUM(defect_qty) AS qty, SUM(scrap_cost) AS cost
+            FROM fact_quality_defects q JOIN dim_line l ON q.line_id=l.line_id
+            WHERE l.factory_id='PLT-CD' AND defect_date BETWEEN '2026-12-25' AND '2026-12-27'
+            GROUP BY defect_code"""
+        ).fetchall()
+    assert max(grouped, key=lambda row: row["qty"])["defect_code"] == "SHIFT_MISALIGN"
+    assert max(grouped, key=lambda row: row["cost"])["defect_code"] == "SOLDER_BRIDGE"
+    r = agent.ask(question)
+    assert r["status"] == "completed"
+    assert leader in r["sections"]["summary"] and other not in r["sections"]["summary"]
+    assert leader in r["sections"]["findings"][1]
+    assert r["steps"][0]["arguments"]["factory_id"] == "PLT-CD"
+
+
+def test_quality_summary_separates_count_and_cost(agent):
+    r = agent.ask("成都近3天哪种缺陷件数最多，哪种报废成本最高？")
+    assert r["status"] == "completed"
+    summary = r["sections"]["summary"]
+    assert "SHIFT_MISALIGN" in summary and "152 件" in summary
+    assert "SOLDER_BRIDGE" in summary and "¥4,044.00" in summary
+
+
+@pytest.mark.parametrize("question", [
+    "全厂近14天 OEE 和报废成本分别是多少？",
+    "全厂白班和夜班的平均报废成本差多少？",
+    "成都近3天哪种缺陷件数最少？",
+    "Chengdu last three days, which defect had the fewest units?",
+])
+def test_unsupported_metric_combinations_and_low_ranking_are_refused(agent, question):
+    r = agent.ask(question)
+    assert r["status"] == "refused" and not r["steps"]
