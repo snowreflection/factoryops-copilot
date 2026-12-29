@@ -338,3 +338,33 @@ def test_coverage_missing_signals_and_complete_evidence(live_server_url):
         assert "rank_equipment_reliability" in first.inner_text()
         assert "18.01" in first.locator("tr").filter(has_text="EQ-WX03-RF1").inner_text()
         browser.close()
+
+
+def test_wuxi_shift_preset_shows_both_shifts_and_their_evidence(live_server_url: str) -> None:
+    """The dashboard shortcut must submit a supported question, not a scope refusal."""
+    with sync_playwright() as p:
+        browser = launch_browser(p)
+        try:
+            page = browser.new_page()
+            page.goto(live_server_url, wait_until="networkidle")
+            page.locator("#tab-agent").click()
+            with page.expect_response("**/api/agent/ask") as response:
+                page.get_by_role("button", name="L-WX-01 白夜班断层分析", exact=True).click()
+            assert response.value.ok
+            answer = response.value.json()
+            assert answer["status"] == "completed", answer["sections"]["summary"]
+            trace = answer["steps"][0]
+            assert trace["tool_name"] == "detect_line_anomalies"
+            assert trace["arguments"]["recent_start"] == "2026-12-07"
+            assert trace["arguments"]["date_end"] == "2026-12-27"
+            assert trace["arguments"]["line_id"] == "L-WX-01"
+            assert trace["arguments"].get("shift_code") is None
+            row, = trace["preview_rows"]
+            assert row["recent_day_oee"] > row["recent_night_oee"]
+            assert row["shift_gap_pp"] == pytest.approx(
+                (row["recent_day_oee"] - row["recent_night_oee"]) * 100, abs=0.02
+            )
+            gap = f"白班减夜班 {row['shift_gap_pp']:+.2f} pp"
+            page.locator("#agent-messages").get_by_text(gap, exact=False).first.wait_for()
+        finally:
+            browser.close()
