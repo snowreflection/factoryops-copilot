@@ -268,7 +268,8 @@ def test_two_day_window_uses_requested_days(agent, seeded_db_path, question):
 @pytest.mark.parametrize(
     "window",
     ["近几天", "近半天", "近两周", "最近0天", "近91天", "近2.5天", "近2~3天", "近-2天",
-     "2026/12/25", "yesterday", "last week", "last few days", "last twenty-one days"],
+     "2026/12/25", "yesterday", "last week", "last few days", "last twenty-one days",
+     "两天前", "two days ago"],
 )
 def test_unsupported_time_window_is_explicitly_refused(agent, window):
     r = agent.ask(f"L-SZ-01 {window} OEE")
