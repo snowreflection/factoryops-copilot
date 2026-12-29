@@ -103,8 +103,14 @@ def _window(question, ctx, bounds):
     durations = [_duration_days(next(t for t in m.groups() if t is not None)) for m in matches]
     if len(dates) > 2 or len(durations) > 1 or (len(dates) == 2 and durations):
         raise ValueError("请一次查询一个日期区间。")
+    # A relative point ("two days ago") is not the same as a two-day interval.
+    if any(re.match(r"\s*(?:前|后|ago\b|before\b|after\b)", date_text[m.end():], re.I) for m in matches):
+        raise ValueError("相对日期请改用明确的 YYYY-MM-DD。")
     # Remove recognized durations before detecting unsupported or partial ranges.
     remaining = _DURATION_RE.sub(" ", date_text)
+    # 80/20 is a named Pareto analysis, not a calendar date.
+    if re.search(r"帕累托|pareto", question, re.I):
+        remaining = re.sub(r"\b80\s*/\s*20\b", " ", remaining)
     if re.search(
         r"同比|去年|[上本下这]个?(?:月|周|星期|礼拜)|昨天|今天|明天|前天|后天|今日|昨日|明日|今年|季度"
         r"|[一二两三四五六七八九十百千万\d]+[年月周日天]"
