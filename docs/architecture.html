@@ -27,9 +27,9 @@ footer{font-size:14px;color:#476476}a{color:#056e66}
 <body><header><div><small>FACTORYOPS COPILOT　/　ENGINEERING NOTES</small>
 <h1>从一条产线预警<br>看懂制造数据分析</h1>
 <p>用苏州产线复算环比和历史基线，再到无锡核对设备维修排名与原始工单。</p>
-<p>离线阅读 · 模拟生产数据 seed=20261228 · 8 份模拟 SOP，仅供项目演示</p>
+<p>离线阅读 · 模拟生产数据 seed=20261228 · 8 份模拟 SOP，仅供项目演示 · 开发使用 AI 编码辅助</p>
 </div></header>
-<nav><a href="#case">看案例</a><a href="#flow">数据流</a><a href="#metrics">指标</a><a href="#sql">SQL</a><a href="#tools">助手</a><a href="#pitch">口述</a><a href="#questions">12 问</a></nav>
+<nav><a href="#case">看案例</a><a href="#flow">数据流</a><a href="#metrics">指标</a><a href="#sql">SQL</a><a href="#tools">助手</a><a href="#pitch">复现</a><a href="#questions">设计核查</a></nav>
 <main>
 <section id="case"><span class="num">01　/　CASE STUDY</span><h2>苏州二号线发生了什么？</h2>
 <p>在看板选 14 天，点击 <code>L-SZ-02</code>。12 月 14 日至 27 日共 28 班。</p>
@@ -109,13 +109,13 @@ OEE = 67788 / 86400 = 78.46%</pre>
 <p>问「无锡近30天哪台设备的 MTTR 最低？」核对 EQ-WX02-PN1、7.87 分钟、22 次。没有设备故障的行不参与排名。只问 EQ-WX03-RF1 时应提示无法计算故障 MTTR。多个时段或不支持的分析粒度需拆开提问。</p>
 <p><b>可选模型</b>　<code>planner_llm.py</code> 允许兼容模型选择受限工具和证据。服务端检查参数、来源及引用，再从工具结果生成文字。总览引用指标口径分类，维修建议要求设备类 SOP 的标签命中实际维修码。换线 SOP 即使编号存在也不能支持设备维修建议。模型失败、结果不支持或缺证时回退本地流程。仅使用 Mock 验证协议，未对真实模型正确率作出评估。</p>
 <p><b>追溯</b>　<code>agent_runs</code> 和 <code>agent_tool_calls</code> 保存最终回答路径的摘要与步骤。检索使用中文双字词元和英文故障码配合 BM25 排序，专业缩写与同义词可能漏召回。</p>
-<p>与已有项目的分工是 study-rag 展示文档检索和生成，evalqa-harness 展示数据清洗与评测，这里重点展示制造数据粒度、分析 SQL 和交互式核查。</p></section>
-<section id="pitch"><span class="num">06　/　INTERVIEW</span><h2>面试口述练习</h2>
-<div class="buttons"><button data-pitch-dur="30s">30 秒</button><button data-pitch-dur="3min">3 分钟提纲</button><button data-pitch-lang="zh">中文</button><button data-pitch-lang="en">English</button></div>
-<div class="pitch" data-pitch-block="30s"><div data-lang="zh">我用模拟班次、停机和缺陷数据做了一个离线制造看板。重点是按正确粒度汇总事实，区分 OEE 的时间质量率和计件 FPY，再从预警下钻到真实查询和模拟 SOP。助手可在证据不足时停止诊断。</div><div data-lang="en" class="is-hidden">I built an offline manufacturing dashboard with simulated shifts, downtime events and defects. I aggregate each fact at its own grain and separate cycle-weighted quality from first-pass yield. The assistant uses query results to retrieve procedures and can stop when the evidence does not support a diagnosis.</div></div>
-<div class="pitch is-hidden" data-pitch-block="3min"><div data-lang="zh"><p>第一分钟，选苏州二号线近 14 天，展示 66.17% 和历史差值。说明生产、停机和缺陷的粒度，用三次停机和四条缺陷解释为何先聚合再关联。</p><p>第二分钟，用混合节拍说明 Q 与 FPY 的区别，展示停机累计占比。切到无锡，演示设备排名随统计定义变化，说明样本量和估算边界。</p>第三分钟，展示工具轨迹、模拟 SOP 和正常线反例。说明离线流程与可选模型各自的职责，以及接入真实工厂前还要做的校准和权限治理。</div>
-<div data-lang="en" class="is-hidden"><p>First, show the 14-day window for L-SZ-02. Explain how joining three stops to four defects produces twelve rows and how separate aggregates prevent double counting.</p><p>Next, use the mixed-cycle example to distinguish time-weighted quality from FPY. Compare equipment repair time with all unplanned downtime in Wuxi, including event counts.</p>Finally, inspect the tool trace and SOP sections. Ask about a stable line and show when the workflow stops. Explain the limits of mock model tests and what validation and access controls a real plant would require.</div></div></section>
-<section id="questions"><span class="num">07　/　REVIEW</span><h2>12 个追问</h2>
+<p>本服务只处理模拟制造分析范围；study-rag 的文档检索、evalqa-harness 的数据清洗与评测均不是本服务的运行依赖。</p></section>
+<section id="pitch"><span class="num">06　/　REPRODUCIBLE WALKTHROUGH</span><h2>离线复现与结果核对</h2>
+<div class="buttons"><button data-pitch-dur="30s">概览</button><button data-pitch-dur="3min">完整核对</button><button data-pitch-lang="zh">中文</button><button data-pitch-lang="en">English</button></div>
+<div class="pitch" data-pitch-block="30s"><div data-lang="zh">按 README 启动本地服务，选苏州二号线的 14 天数据，核对 OEE 为 66.17%。从停机帕累托回到工单，再检查助手的 SQL 引用和模拟 SOP。所有数值均来自模拟库。</div><div data-lang="en" class="is-hidden">Start the local service using the README. Open the 14-day view for line L-SZ-02 and verify its OEE of 66.17%. Follow downtime to the work-order rows and inspect the assistant's SQL and simulated SOP references.</div></div>
+<div class="pitch is-hidden" data-pitch-block="3min"><div data-lang="zh"><p>1. 核对生产、停机与缺陷事实先各自聚合，再关联；比较时间质量率 Q 与计件 FPY。</p><p>2. 在助手中问“苏州一号线最近两天 OEE”。应使用 12 月 26 日至 27 日，得到 87.05%。再分别问“成都近3天哪种缺陷件数最多”与“哪种缺陷报废成本最高”：答案分别为 SHIFT_MISALIGN（152 件）和 SOLDER_BRIDGE（¥4,044）。</p><p>3. 查看查询参数与证据行，切换正常线和缺少对照的时间窗口。无可靠证据时不补造数字；真实部署仍需访问控制、数据治理及阈值校准。</p></div>
+<div data-lang="en" class="is-hidden"><p>1. Verify each fact is aggregated at its own grain before joining. Compare cycle-weighted quality and FPY.</p><p>2. Ask for two-day OEE on L-SZ-01: December 26–27, 87.05%. For Chengdu over the last three days, the top quantity code is SHIFT_MISALIGN (152 units); the top cost code is SOLDER_BRIDGE (CNY 4,044).</p><p>3. Inspect query arguments and evidence, then repeat on a stable line and a window with no baseline. Real deployment still requires access control, data governance, and validation.</p></div></div></section>
+<section id="questions"><span class="num">07　/　REVIEW</span><h2>设计决策与边界</h2>
 <details class="qa-item"><summary>01　换产品以后，为什么 A × P × FPY 不一定等于 OEE？</summary><p>耗时按理想节拍加权，FPY 按件数加权。苏州 12 月 17 日白班的两个节拍分别为 12 秒和 16 秒。两者权重不一致，必须用时间质量率 Q 消去理想总产出时间。</p></details>
 <details class="qa-item"><summary>02　一班 3 次停机、4 条缺陷，直接 JOIN 有多少行？</summary><p>按 run_id 连接两张明细会得到 12 行。同一班的产量重复 12 次，停机时长重复 4 次。kpi_overview.sql 用 filtered_runs 限定范围，再让 run_agg、dt_agg、defect_agg 分别汇总，最后按周期 LEFT JOIN。</p></details>
 <details class="qa-item"><summary>03　产线平均值最高，是否意味着设备第一也在这里？</summary><p>不能推出。equipment_reliability.sql 先按设备聚合再做两次 RANK。无锡近 30 天，故障维修均时第一是 EQ-WX01-PN1，14.30 分钟，91 次。若问所有非计划事件则是 EQ-WX03-RF1，18.01 分钟，17 次。</p></details>

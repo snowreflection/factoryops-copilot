@@ -244,21 +244,33 @@ class OfflineReactPlanner:
             quality = req.intent == "quality"
             rows, ref = fetch(
                 "analyze_quality_defects" if quality else "analyze_downtime_pareto",
-                "按报废金额或非计划停机时长排序。",
+                "读取缺陷件数与报废金额。" if quality else "按非计划停机时长排序。",
             )
             if not rows:
                 return empty(ref)
             if quality:
-                rows = sorted(rows, key=lambda r: -r["total_scrap_cost"])
+                by_quantity = sorted(rows, key=lambda r: (-r["total_defect_qty"], r["defect_code"]))
+                by_cost = sorted(rows, key=lambda r: (-r["total_scrap_cost"], r["defect_code"]))
+                if req.quality_order == "quantity":
+                    primary = by_quantity
+                    summary = f"缺陷件数最高的是 {primary[0]['defect_code']}（{primary[0]['total_defect_qty']} 件）{ref}。"
+                elif req.quality_order == "cost":
+                    primary = by_cost
+                    summary = f"报废成本最高的缺陷为 {primary[0]['defect_code']} {ref}。"
+                else:
+                    primary = by_quantity
+                    summary = (
+                        f"缺陷件数最高的是 {by_quantity[0]['defect_code']}（{by_quantity[0]['total_defect_qty']} 件）；"
+                        f"报废成本最高的缺陷为 {by_cost[0]['defect_code']}（¥{by_cost[0]['total_scrap_cost']:,.2f}）{ref}。"
+                    )
                 findings.extend(
                     f"{r['defect_code']} · {r['total_defect_qty']} 件，报废 ¥{r['total_scrap_cost']:,.2f} {ref}"
-                    for r in rows[:3]
+                    for r in primary[:3]
                 )
-                return finish(
-                    f"报废成本最高的缺陷为 {rows[0]['defect_code']} {ref}。",
-                    rows[0]["defect_code"],
-                    codes=[rows[0]["defect_code"]],
-                )
+                leader_codes = [primary[0]["defect_code"]]
+                if req.quality_order == "both" and by_cost[0]["defect_code"] not in leader_codes:
+                    leader_codes.append(by_cost[0]["defect_code"])
+                return finish(summary, " ".join(leader_codes), codes=leader_codes)
             findings.extend(
                 f"{r['reason_code']} · {r['total_minutes']} 分钟，{r['share_pct']}%，"
                 f"主要设备 {r['top_equipment_id']} {ref}"

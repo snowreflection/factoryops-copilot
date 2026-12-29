@@ -67,6 +67,8 @@ _DOMAIN_KEYWORDS: tuple[str, ...] = (
     "feeder",
     "thermal",
     "servo",
+    "defect",
+    "scrap",
     "solder",
     "void",
     "bridge",
